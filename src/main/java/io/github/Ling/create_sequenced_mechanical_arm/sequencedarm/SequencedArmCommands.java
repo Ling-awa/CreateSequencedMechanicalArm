@@ -169,6 +169,13 @@ public class SequencedArmCommands {
 			source.sendSuccess(() -> Component.literal("错误：" + arm.runtime.getError()), false);
 		else if (arm.runtime.getLastFailure() != null)
 			source.sendSuccess(() -> Component.literal("最近失败：" + arm.runtime.getLastFailure()), false);
+		// 彩蛋「自给自足」的诊断：差哪一条一目了然。
+		// 为什么放在 info 里而不是只写日志：这套装置的"差一点点"与"完全不对"在游戏里长得一模一样
+		// （都在转、都没有成就），护目镜又因为 Create 的显示 bug 在持续摇动时读成 0 SU，
+		// 玩家没有别的地方能问"我还差哪一步"。
+		String reason = SelfSufficiency.explain(arm);
+		source.sendSuccess(() -> Component.literal("自给自足：" + (reason == null ? "成立（这一 tick 满足全部条件）"
+			: "差一步 —— " + reason)), false);
 		return 1;
 	}
 

@@ -71,63 +71,96 @@ public final class SelfSufficiency {
 	/** 成就颁发半径（格）：搭好站在旁边看它转起来的人就是拿到成就的人。 */
 	public static final double AWARD_RADIUS = 16;
 
-	/** 每 20 tick 查一次（足够快，又不至于把账本遍历挂到每 tick）。 */
-	private static final int CHECK_INTERVAL = 20;
+	/** 每 20 tick 至多颁发一次（{@code award} 本身幂等，这里只是省掉每 tick 的玩家搜索）。 */
+	private static final int AWARD_INTERVAL = 20;
 
-	/** 只在第一次颁发失败时留一行日志，别把日志刷满。 */
+	/** 上一次尝试颁发的游戏时间（全局一份：同一时刻只可能有一条臂在成立）。 */
+	private static long lastAwardTick = Long.MIN_VALUE;
+
+	/** 只在第一次找不到进度时留一行日志，别把日志刷满。 */
 	private static boolean missingAdvancementLogged;
 
 	private SelfSufficiency() {
 	}
 
-	/** 由 {@link SequencedArmBlockEntity#tick()} 每 tick 调，内部自己节流。 */
+	/**
+	 * 由 {@link SequencedArmBlockEntity#tick()} 每 tick 调。
+	 *
+	 * <p>⚠️ <b>必须每 tick 看，不能按 20 tick 采样</b>（第一版就是按 20 tick 采样 + 按坐标错相位，
+	 * 用户实测"能持续运行却拿不到成就"）：判据里有两条是<b>瞬时</b>的 ——
+	 * 曲柄的 {@code inUse} 只有 10 tick、我们的加成标记窗口也只有 10 tick。
+	 * 20 tick 采一次，约有一半概率整段采样都落在窗口外；再叠加"相位按坐标算成负数就永不相等"那个坑，
+	 * 结果就是永远不成立。
+	 *
+	 * <p>代价可控：{@link #explain} 先把最便宜的三条（有网络 / 转速 / 过载）过一遍，
+	 * 只有真到"一条自驱的臂在转"才会去遍历网络账本。
+	 */
 	public static void tick(SequencedArmBlockEntity arm) {
 		if (!(arm.getLevel() instanceof ServerLevel level))
 			return;
-		// 按方块坐标错开相位：一堆臂不该在同一条 tick 上一起遍历网络账本
-		long phase = arm.getBlockPos()
-			.asLong() % CHECK_INTERVAL;
-		if (Math.floorMod(level.getGameTime(), CHECK_INTERVAL) != phase)
+		if (explain(arm) != null)
 			return;
-		if (!isSelfSufficient(arm))
+		if (level.getGameTime() - lastAwardTick < AWARD_INTERVAL)
 			return;
+		lastAwardTick = level.getGameTime();
 		award(level, arm);
 	}
 
-	/** 判据本体（纯查询，不改任何状态 —— 自检可以直接喂真实网络来反证）。 */
+	/** 判据是否成立。 */
 	static boolean isSelfSufficient(SequencedArmBlockEntity arm) {
-		if (!arm.hasNetwork() || arm.getSpeed() == 0)
-			return false;
-		if (Math.abs(arm.getSpeed()) < MIN_RPM)
-			return false;
-		if (arm.isOverStressed())
-			return false;
+		return explain(arm) == null;
+	}
 
-		KineticNetwork network = arm.getOrCreateNetwork();
-		// ① 唯一提供容量的动力源 = 此刻正被我们的臂摇着的手摇曲柄
+	/**
+	 * 判据本体：{@code null} = 成立；否则是<b>哪一条不满足</b>的一句话。
+	 *
+	 * <p>为什么返回原因而不是布尔：这套装置"差一点点"的样子和"完全不对"的样子在游戏里一模一样
+	 * （都在转、都没有成就）。把原因串出来，{@code /sma info} 就能当场回答玩家"我还差哪一步"——
+	 * 本轮用户正是卡在这里（创造马达还挂在同一张网络上，导致"动力源不只曲柄"）。
+	 */
+	static String explain(SequencedArmBlockEntity arm) {
+		if (!arm.hasNetwork())
+			return "这条臂不在任何动力网络上";
+		if (arm.getSpeed() == 0)
+			return "臂没在转";
+		if (Math.abs(arm.getSpeed()) < MIN_RPM)
+			return "臂转速 " + Math.abs(arm.getSpeed()) + " rpm 低于触发线 " + MIN_RPM;
+		if (arm.isOverStressed())
+			return "网络过载（容量撑不住这条臂）";
+
+		KineticNetwork network = arm.getOrCreateNetwork();		// ① 唯一提供容量的动力源 = 此刻正被我们的臂摇着的手摇曲柄
 		boolean hasCrank = false;
 		for (Map.Entry<KineticBlockEntity, Float> source : network.sources.entrySet()) {
 			if (source.getValue() <= 0f)
 				continue; // 转速控制器之类：只变速不供能
 			if (!(source.getKey() instanceof HandCrankBlockEntity crank))
-				return false; // 别的动力源（风车轴承 / 水车 / 电机 / 创造马达…）
-			if (crank.inUse <= 0 || !ArmCrankBoost.isBoosted(crank.getLevel(), crank.getBlockPos()))
-				return false; // 被玩家手摇，或者已经停了
+				return "动力源不只手摇曲柄：还有 " + source.getKey()
+					.getClass()
+					.getSimpleName() + "（创造马达 / 风车轴承 / 水车也算）";
+			if (crank.inUse <= 0)
+				return "手摇曲柄没在转（不是被臂摇着的那一瞬间）";
+			if (!ArmCrankBoost.isBoosted(crank.getLevel(), crank.getBlockPos()))
+				return "这只手摇曲柄的容量没走臂摇加成（标记不在窗口内）";
 			if (hasCrank)
-				return false; // 第二条曲柄也算外部助力
+				return "手摇曲柄不止一台（第二台在 " + crank.getBlockPos()
+					.toShortString() + "）";
 			hasCrank = true;
 		}
 		if (!hasCrank)
-			return false;
+			return "网络里没有提供容量的动力源";
 
 		// ② 唯一吃应力的负载 = 这条臂
 		for (Map.Entry<KineticBlockEntity, Float> member : network.members.entrySet()) {
 			if (member.getValue() <= 0f)
 				continue; // 轴 / 齿轮 / 齿轮箱 / 转速控制器：0 影响，放行
 			if (member.getKey() != arm)
-				return false; // 还有别的东西在分摊这份容量
+				return "还有别的装置在分摊容量：" + member.getKey()
+					.getClass()
+					.getSimpleName() + " @ " + member.getKey()
+						.getBlockPos()
+						.toShortString();
 		}
-		return true;
+		return null;
 	}
 
 	/** 颁给触发瞬间 {@link #AWARD_RADIUS} 格内最近的玩家（用户选的方案）。 */
@@ -142,8 +175,7 @@ public final class SelfSufficiency {
 					Create_sequenced_mechanical_arm.MODID, ADVANCEMENT);
 			}
 			return;
-		}
-		var pos = arm.getBlockPos();
+		}		var pos = arm.getBlockPos();
 		Player nearest = level.getNearestPlayer(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, AWARD_RADIUS, false);
 		if (!(nearest instanceof ServerPlayer player))
 			return; // 没人在旁边看：不颁发，等下一次（条件还在的话 1 秒后再查）

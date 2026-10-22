@@ -5895,6 +5895,7 @@ public class SequencedArmSelfTest {
 		boolean predicateRejectsSecondLoad = false;
 		boolean predicateRejectsIdleCrank = false;
 		boolean predicateRejectsSlowArm = false;
+		boolean predicateRejectsForeignSource = false;
 		SequencedArmBlockEntity arm = freshArm(level, new BlockPos(30, 200, 34));
 		if (arm != null && level.getBlockEntity(crankPos) instanceof HandCrankBlockEntity crankForNet) {
 			arm.setSpeed(256f);
@@ -5913,6 +5914,11 @@ public class SequencedArmSelfTest {
 				net.members.put(second, ArmCrankBoost.ARM_STRESS_IMPACT);
 				predicateRejectsSecondLoad = !SelfSufficiency.isSelfSufficient(arm);
 				net.members.remove(second);
+				// 反例④：还有别的动力源 —— 用户现场就是这一条（用创造马达启动完没拆，
+				// 于是 sources 里同时有曲柄和马达；创造马达的容量基数是 16384，这里用同样的量级）
+				net.sources.put(second, 16384f);
+				predicateRejectsForeignSource = !SelfSufficiency.isSelfSufficient(arm);
+				net.sources.remove(second);
 				level.removeBlock(second.getBlockPos(), false);
 			}
 			// 反例②：曲柄没在转（inUse = 0）⇒ 这一下不是被臂摇着
@@ -5952,10 +5958,10 @@ public class SequencedArmSelfTest {
 
 		LOGGER.info("[selftest] 自给自足彩蛋: 臂消耗基数={} 曲柄原版={} 曲柄加成={} 取消标记后={} 窗口={}"
 			+ " 容量@32rpm={} 需求@256rpm={} 刚好满载={} 进度已加载={} 认曲柄={} 石头拒绝={}"
-			+ " ‖ 判据: 正例={} 拒第二负载={} 拒停转曲柄={} 拒低速臂={}",
+			+ " ‖ 判据: 正例={} 拒第二负载={} 拒停转曲柄={} 拒低速臂={} 拒第二个动力源={}",
 			impact, vanilla, boosted, afterUnmark, windowWorks, capacity, demand, exactlyFull, advancementLoaded,
 			crankRecognized, stoneRejected, predicateOk, predicateRejectsSecondLoad, predicateRejectsIdleCrank,
-			predicateRejectsSlowArm);
+			predicateRejectsSlowArm, predicateRejectsForeignSource);
 
 		if (Math.abs(impact - ArmCrankBoost.ARM_STRESS_IMPACT) > 1e-4)
 			LOGGER.error("[selftest] 臂的应力影响没注册上（读到 {}，应为 {}）—— 臂会白转、永不过载",
@@ -5975,10 +5981,12 @@ public class SequencedArmSelfTest {
 				Create_sequenced_mechanical_arm.MODID, SelfSufficiency.ADVANCEMENT);
 		if (!crankRecognized || !stoneRejected)
 			LOGGER.error("[selftest] 曲柄识别有误：认曲柄={} 石头拒绝={}", crankRecognized, stoneRejected);
-		if (!predicateOk || !predicateRejectsSecondLoad || !predicateRejectsIdleCrank || !predicateRejectsSlowArm)
-			LOGGER.error("[selftest] 自给自足判据有误：正例={} 拒第二负载={} 拒停转曲柄={} 拒低速臂={}"
+		if (!predicateOk || !predicateRejectsSecondLoad || !predicateRejectsIdleCrank || !predicateRejectsSlowArm
+			|| !predicateRejectsForeignSource)
+			LOGGER.error("[selftest] 自给自足判据有误：正例={} 拒第二负载={} 拒停转曲柄={} 拒低速臂={} 拒第二动力源={}"
 				+ " —— 正例 false 会让成就永远拿不到；反例漏过会让玩家白得成就",
-				predicateOk, predicateRejectsSecondLoad, predicateRejectsIdleCrank, predicateRejectsSlowArm);
+				predicateOk, predicateRejectsSecondLoad, predicateRejectsIdleCrank, predicateRejectsSlowArm,
+				predicateRejectsForeignSource);
 	}
 
 	private static void checkStructureTransform() {
