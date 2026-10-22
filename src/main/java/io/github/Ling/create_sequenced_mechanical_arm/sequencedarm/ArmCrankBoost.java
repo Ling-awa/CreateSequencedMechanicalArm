@@ -93,12 +93,27 @@ public final class ArmCrankBoost {
 		MARKED.remove(GlobalPos.of(level.dimension(), pos));
 	}
 
-	/** 这条曲柄现在算不算"被臂摇着"（窗口内）。{@code level} 为空一律 false。 */
-	public static boolean isBoosted(@Nullable Level level, BlockPos pos) {
+	/** 这条曲柄现在算不算"被臂摇着"（窗口内）。{@code level} 为空一律 false。 */	public static boolean isBoosted(@Nullable Level level, BlockPos pos) {
 		if (level == null)
 			return false;
 		Long at = MARKED.get(GlobalPos.of(level.dimension(), pos));
 		return at != null && level.getGameTime() - at <= WINDOW_TICKS;
+	}
+
+	/**
+	 * 收尾：<b>没真的转起来就把标记撤掉</b>。
+	 *
+	 * <p>为什么要有这一步：标记是按窗口自然过期的（10 tick），而"臂按了这台曲柄、但它其实没被摇起来"
+	 * 的情况是存在的（保护插件拒了、手上拿着东西被潜行挡了、目标在事件里被别的模组吃掉…）。
+	 * 那种情况下留着标记，随后 10 tick 内<b>别的玩家</b>手摇同一台曲柄会被误加成 —— 这正是用户
+	 * 明确不要的（"只有被可编程动力臂摇的时候"）。
+	 *
+	 * <p>转起来了就留着：由 mixin 那边配合 {@code inUse > 0} 判"此刻正被摇着"，窗口过期即失效。
+	 */
+	public static void settle(Level level, BlockPos pos) {
+		if (level.getBlockEntity(pos) instanceof HandCrankBlockEntity crank && crank.inUse > 0)
+			return;
+		unmark(level, pos);
 	}
 
 	/** 自检用：这条曲柄现在是被臂摇着的吗（不判窗口，只看有没有标记）。 */

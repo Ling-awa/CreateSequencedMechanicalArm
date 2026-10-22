@@ -241,6 +241,8 @@ public class RightClickBridge {
 		arm.prepareFakePlayerHand();
 		positionPlayer(player, clickedPos);
 		player.setShiftKeyDown(sneak);
+		// 这一下是不是"在用手摇曲柄"（在 try 外面声明：收尾的 settle 要用）
+		boolean cranking = false;
 
 		try {
 			InteractionHand hand = InteractionHand.MAIN_HAND;
@@ -273,6 +275,19 @@ public class RightClickBridge {
 			BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(clickedPos), face, clickedPos, false);
 			UseOnContext context = new UseOnContext(player, hand, hit);
 
+			// ★ 彩蛋「自给自足」：手摇曲柄的标记必须打在**任何**会触发方块 use 的调用之前，
+			//   所以它在下面那一串分支之上，紧跟着 {@code clickedState}。
+			//   <b>为什么不能放在 {@code safeOnUse} 前面</b>（第一版就是这么写的，白跑一轮才查出来）：
+			//   Create 的 {@code ItemUseOverrides.onBlockActivated:53} 挂在 {@code RightClickBlock}
+			//   事件上，事件派发期间它自己就 {@code BlockHelper.invokeUse → HandCrankBlock.useItemOn
+			//   → turn()}，也就是<b>在 {@code CommonHooks.onRightClickBlock} 返回之前曲柄就已经转起来了</b>
+			//   （而且它还会 setCanceled(true) ⇒ 后面的 useBlock 读出来是 FALSE）。
+			//   实测调用栈见本轮排查：turn 的上一层就是 ItemUseOverrides，再上面才是我们这句 onRightClickBlock。
+			//   标记晚一步，那次容量重算读到的就还是原版 8（256 SU）—— 这就是用户报的"应力量没翻倍"。
+			cranking = ArmCrankBoost.isHandCrank(clickedState);
+			if (cranking)
+				ArmCrankBoost.mark(level, clickedPos);
+
 			TriState useBlock = TriState.DEFAULT;
 			TriState useItem = TriState.DEFAULT;
 			if (!clickedState.getShape(level, clickedPos)
@@ -288,6 +303,10 @@ public class RightClickBridge {
 				useBlock = event.getUseBlock();
 				useItem = event.getUseItem();
 			}
+			// 事件派发期间曲柄可能已经被 Create 摇起来了（见上）：这里补一次容量重算，
+			// "Create 先摇"与"我们后摇"两种顺序都覆盖到（方法本身幂等，不转就什么都不做）。
+			if (cranking)
+				ArmCrankBoost.refreshCapacity(level, clickedPos);
 
 			if (useItem != TriState.FALSE) {
 				InteractionResult first = stack.onItemUseFirst(context);
@@ -298,13 +317,6 @@ public class RightClickBridge {
 			boolean holdingSomething = !stack.isEmpty();
 			boolean notSneakBlocked = !(player.isShiftKeyDown() && holdingSomething)
 				|| stack.doesSneakBypassUse(level, clickedPos, player);
-			// ★ 彩蛋「自给自足」的前半句：这一下要是"使用手摇曲柄"，<b>先打标记</b>再调用 use ——
-			//   `HandCrankBlockEntity.turn()` 内部立刻就会重算容量（`updateGeneratedRotation` →
-			//   `notifyStressCapacityChange`，见 HandCrankCapacityMixin 的说明）。标记晚一行，
-			//   那一次算出来的就还是原版 8（256 SU），臂按 256 rpm 当场过载。
-			boolean cranking = ArmCrankBoost.isHandCrank(clickedState);
-			if (cranking)
-				ArmCrankBoost.mark(level, clickedPos);
 			if (useBlock != TriState.FALSE && notSneakBlocked
 				&& DeployerHandler.safeOnUse(clickedState, level, clickedPos, player, hand, hit)
 					.consumesAction()) {
@@ -312,9 +324,6 @@ public class RightClickBridge {
 					ArmCrankBoost.refreshCapacity(level, clickedPos);
 				return Result.SUCCESS;
 			}
-			// 没被方块接走 ⇒ 曲柄没转起来，标记立刻作废（别让随后 10 tick 里的容量重算误加成）
-			if (cranking)
-				ArmCrankBoost.unmark(level, clickedPos);
 
 			if (stack.isEmpty() || useItem == TriState.FALSE)
 				return Result.SUCCESS; // 手上没东西可用 —— 交互到此为止，算"已尝试"
@@ -335,6 +344,11 @@ public class RightClickBridge {
 		} finally {
 			player.setShiftKeyDown(false);
 			arm.syncHeldItemFromFakePlayer();
+			// 收尾：这一下要是没真把曲柄摇起来，标记立刻作废 ——
+			// 否则随后 10 tick 里别人（玩家手摇）摇的同一台曲柄会被这个残留标记误加成。
+			// 转起来了就留着，让它按窗口自然过期（臂要每 ≤10 tick 续一次才维持得住）。
+			if (cranking)
+				ArmCrankBoost.settle(level, clickedPos);
 		}
 	}
 

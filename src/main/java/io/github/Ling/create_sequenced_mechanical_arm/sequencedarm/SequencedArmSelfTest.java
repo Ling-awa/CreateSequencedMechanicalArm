@@ -251,6 +251,9 @@ public class SequencedArmSelfTest {
 		checkProgramImportTable(server);
 		// 彩蛋「自给自足」：臂吃应力 / 曲柄被臂摇时 512 SU / 256 rpm 刚好满载 / 进度文件已加载
 		checkSelfSufficiency(server);
+		// ★ 端到端：让一条真实的臂对一台真实的手摇曲柄按一下"使用"，看网络的容量到底变成多少。
+		//   （用户实测反馈"应力量似乎并没有翻倍"，这条就是为了把"标了但没生效"和"标都没打上"分开。）
+		checkArmCranksCrank(server);
 
 		for (Map.Entry<String, Supplier<ArmProgram>> preset : DevPresets.all()
 			.entrySet()) {
@@ -5750,6 +5753,93 @@ public class SequencedArmSelfTest {
 	 * 而是钉那条真正的不变量：**旋转两端点之差 == 旋转那个差值**（旋转是线性的，
 	 * `R(目标) − R(臂) = R(目标 − 臂)`）。这样换任何角度/镜像都成立，也不依赖我对旋转方向的记忆。
 	 */
+	/**
+	 * 端到端：<b>一条真实的臂</b>对<b>一台真实的手摇曲柄</b>按一下「使用」，网络容量到底是多少。
+	 *
+	 * <p>为什么非要有这条：用户实测"应力量似乎并没有翻倍"。可能的原因有两类，它们看起来一样、
+	 * 修法完全不同：
+	 * <ul>
+	 *   <li><b>标记没打上 / 时机不对</b>（{@code RightClickBridge} 那一行没命中，或者容量重算发生在标记之前）
+	 *       ⇒ 服务端真的还是 8（256 SU），玩家看到的是假象之外的真实；</li>
+	 *   <li><b>只是客户端显示没同步</b> ⇒ 服务端已经是 16（512 SU），护目镜上的"该装置提供的容量"还是旧数。</li>
+	 * </ul>
+	 * 这条断言看的是 {@code KineticNetwork.sources} 里那个基数与 {@code getActualCapacityOf} 的结果 ——
+	 * 也就是<b>服务端真正拿来算账的数</b>，与界面无关。
+	 */
+	private static void checkArmCranksCrank(MinecraftServer server) {
+		ServerLevel level = server.overworld();
+		BlockPos spawn = level.getSharedSpawnPos();
+		BlockPos armPos = new BlockPos(spawn.getX() + 48, 200, spawn.getZ() + 52);
+		BlockPos crankPos = armPos.offset(2, 0, 0);
+		Block handCrank = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("create", "hand_crank"));
+		if (handCrank == Blocks.AIR) {
+			LOGGER.error("[selftest] 找不到 create:hand_crank —— 臂摇曲柄的端到端自检做不了");
+			return;
+		}
+		BlockState crankState = handCrank.defaultBlockState();
+		BlockPos behind = crankPos.relative(crankState.getValue(HandCrankBlock.FACING)
+			.getOpposite());
+		BlockState oldArm = level.getBlockState(armPos);
+		BlockState oldCrank = level.getBlockState(crankPos);
+		BlockState oldBehind = level.getBlockState(behind);
+
+		float baseBefore = -1;
+		float baseInSources = -1;
+		float actualCapacity = -1;
+		float mixedAfter = -1;
+		boolean inUse = false;
+		boolean recognized = false;
+		boolean marked = false;
+		boolean boosted = false;
+		String detail;
+		try {
+			level.setBlockAndUpdate(behind, Blocks.STONE.defaultBlockState());
+			level.setBlockAndUpdate(crankPos, crankState);
+			level.setBlockAndUpdate(armPos, SequencedArmRegistration.SEQUENCED_ARM.get()
+				.defaultBlockState());
+			if (!(level.getBlockEntity(crankPos) instanceof HandCrankBlockEntity crank)) {
+				detail = "曲柄的方块实体没建出来";
+			} else if (!(level.getBlockEntity(armPos) instanceof SequencedArmBlockEntity arm)) {
+				detail = "臂的方块实体没建出来";
+			} else {
+				ArmCrankBoost.clear(); // 干净起点：确保下面那 16 只能来自这一次"使用"
+				baseBefore = crank.calculateAddedStressCapacity(); // 应 = 8（原版）
+				recognized = ArmCrankBoost.isHandCrank(crankState);
+				boolean inUseBefore = crank.inUse > 0;
+				RightClickBridge.Result result = arm.rightClick.use(crankPos, Direction.UP, false);
+				inUse = crank.inUse > 0;
+				// 探针：标记到底有没有被 {@code RightClickBridge} 打上（区分「标没打」与「标打了没生效」）
+				marked = ArmCrankBoost.isMarked(level, crankPos);
+				boosted = ArmCrankBoost.isBoosted(level, crankPos);
+				mixedAfter = crank.calculateAddedStressCapacity();
+				if (crank.hasNetwork()) {
+					KineticNetwork net = crank.getOrCreateNetwork();
+					Float base = net.sources.get(crank);
+					baseInSources = base == null ? -1f : base;
+					actualCapacity = net.getActualCapacityOf(crank);
+				}
+				detail = "result=" + result + " 有网络=" + crank.hasNetwork() + " 摇之前inUse=" + inUseBefore;
+			}
+		} catch (Throwable t) {
+			detail = "异常 " + t;
+		} finally {
+			level.setBlockAndUpdate(crankPos, oldCrank);
+			level.setBlockAndUpdate(armPos, oldArm);
+			level.setBlockAndUpdate(behind, oldBehind);
+		}
+
+		LOGGER.info("[selftest] 臂摇曲柄→网络容量: 摇前基数={} 摇后基数={} 网络实际容量={} inUse={}"
+			+ " ‖ 探针: 认曲柄={} 已标记={} 窗口内={} 此刻再算={} （{}）",
+			baseBefore, baseInSources, actualCapacity, inUse, recognized, marked, boosted, mixedAfter, detail);
+		if (!inUse)
+			LOGGER.error("[selftest] 臂的「使用」没能把手摇曲柄摇起来（inUse=0，{}）—— 彩蛋的第一步就不成立", detail);
+		if (Math.abs(baseInSources - ArmCrankBoost.ARM_CAPACITY_BASE) > 1e-4
+			|| Math.abs(actualCapacity - ArmCrankBoost.ARM_CAPACITY_BASE * 32f) > 1e-4)
+			LOGGER.error("[selftest] 臂摇了曲柄，但网络里的容量基数没变成 {}（读到 {}，实际容量 {}，应 {}）"
+				+ " —— 标记/重算时序有问题，用户看到的「没翻倍」就是这一条", ArmCrankBoost.ARM_CAPACITY_BASE,
+				baseInSources, actualCapacity, ArmCrankBoost.ARM_CAPACITY_BASE * 32f);
+	}
+
 	/**
 	 * 彩蛋「自给自足」的四件事：臂真的要吃应力、曲柄被臂摇时真的变成 16、数值刚好 100% 满载、
 	 * 进度文件真的被数据包加载到。
