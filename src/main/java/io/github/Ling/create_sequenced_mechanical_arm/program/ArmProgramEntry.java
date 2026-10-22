@@ -289,6 +289,57 @@ public class ArmProgramEntry {
 	}
 
 	/**
+	 * 把<b>另一条条目的属性</b>搬过来（用户本轮：中键复制一条的属性、右键粘给别的条目/任务）。
+	 *
+	 * <p>用户的场景就是这条方法存在的理由：给九台烈焰人燃烧室供燃料 = 九条「放入」，
+	 * 属性（失败后跳过）完全一样、坐标各不相同。一条条手点「失败后 → 滚轮 → 跳过」很折磨。
+	 *
+	 * <p><b>搬什么</b>：失败与成功的出口（含两个落点）、重试窗口、「潜行」开关、
+	 * 「个数」与模式、前摇、过滤（来源 + 物品）、等待、收发信号（模式 / 距离 / 频率）、
+	 * 调用（次数）、卸货（方式 / 数量）、图标。
+	 *
+	 * <p><b>不搬什么</b>（三条，都是"这一条自己的东西"）：
+	 * <ul>
+	 *   <li>{@link #op}：粘的是<b>属性</b>，不是"把你变成另一个操作"；</li>
+	 *   <li>{@link #offset} / {@link #face}：每条瞄的是不同的方块/面，搬过去必然错
+	 *       （九台燃烧室那一例正是如此）；</li>
+	 *   <li>{@link #note} / {@link #errorMessage}：这两处是<b>写给这一条看的话</b>
+	 *       （"3 号燃烧室没燃料了"），不是可复用的设置。</li>
+	 * </ul>
+	 *
+	 * <p>⚠️ 操作专属的字段（比如「调用」的 {@code callTarget}）也会被搬，但粘贴到别的操作上时
+	 * 它们<b>是惰性的</b>：写出侧只为自己那个操作写键（{@code save} / {@code ScriptDecompiler}），
+	 * 运行时不读无关字段 —— 与"切操作时不清这些"是同一条既有纪律。
+	 */
+	public void pasteAttributesFrom(ArmProgramEntry other) {
+		if (other == null || other == this)
+			return;
+		delay = other.delay;
+		sneaking = other.sneaking;
+		failAmount = other.failAmount;
+		failUnit = other.failUnit;
+		onSuccess = other.onSuccess;
+		onTimeout = other.onTimeout;
+		successTarget = other.successTarget;
+		timeoutTarget = other.timeoutTarget;
+		count = other.count;
+		countMode = other.countMode;
+		filterItem = other.filterItem.copy();
+		filterSource = other.filterSource;
+		waitAmount = other.waitAmount;
+		waitUnit = other.waitUnit;
+		waitForPowered = other.waitForPowered;
+		signalMode = other.signalMode;
+		signalRange = other.signalRange;
+		frequency = other.frequency;
+		callRepeat = other.callRepeat;
+		callTarget = other.callTarget;
+		icon = other.icon.copy();
+		unloadRepeat = other.unloadRepeat;
+		unloadAmount = other.unloadAmount;
+	}
+
+	/**
 	 * 个数的**模式**（用户口径：等于 / 小于等于）。
 	 *
 	 * <p>★ <b>默认模式固定 = 小于等于</b>（用户 2026-10-19 二次确认：「还是改成默认小于等于吧，

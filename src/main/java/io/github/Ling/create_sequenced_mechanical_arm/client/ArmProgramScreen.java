@@ -546,6 +546,19 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	private final Map<ArmProgramEntry, BlockPos> rememberedOffsets = new java.util.IdentityHashMap<>();
 
 	/**
+	 * 「属性剪贴板」（用户本轮）：中键复制某一条的属性，右键粘给别的条目 —— 连**别的任务**里的也能粘。
+	 *
+	 * <p>为什么是 {@code static}：玩家的用法是"在任务一里配好一条，翻到任务二、任务三挨个粘"，
+	 * 中途可能还会关掉界面重开（改完任务二发现任务一那条设错了）。跟着界面实例走就得在每个可能
+	 * 重新构造的地方补一次搬运，漏一处就是"复制了但粘不出来"；而它本来就只是一份设置快照，
+	 * 跨任务、跨界面存活正是它该有的寿命。
+	 *
+	 * <p>内容见 {@link ArmProgramEntry#pasteAttributesFrom}：搬属性，不搬操作类型 / 坐标 / 朝向 / 备注。
+	 */
+	@Nullable
+	private static ArmProgramEntry copiedAttributes;
+
+	/**
 	 * 一个列表**第一次**被打开时，指针该在哪。
 	 *
 	 * <p>任务页 = **正在编辑的那个任务**。用户实测：界面关掉再开、切到任务页，指针指着任务 1 而实际在任务 2 ——
@@ -2200,6 +2213,35 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 					tooltip(graphics, mx, my, refs);
 					return true;
 				}
+			}
+			if (click == 2 && !card.task) {
+				// 中键 = **复制这一条的属性**（用户本轮："中键复制一个操作的其他属性，然后右键粘贴给其他任务"）
+				lastHit = "copy_props";
+				ArmProgramEntry source = entry(card);
+				if (source != null) {
+					copiedAttributes = new ArmProgramEntry();
+					copiedAttributes.pasteAttributesFrom(source);
+					status = tr("status.props_copied").getString();
+				}
+				return true;
+			}
+			if (click == 1 && !card.task && copiedAttributes != null) {
+				// 右键 = 把剪贴板里的属性**粘到这一条**（点属性胶囊上的右键仍是"重置"，那条分支在上面先返回）
+				lastHit = "paste_props";
+				ArmProgramEntry target = entry(card);
+				if (target != null) {
+					pushUndo();
+					target.pasteAttributesFrom(copiedAttributes);
+					rebuildPending = true;
+					status = tr("status.props_pasted").getString();
+				}
+				return true;
+			}
+			if (click < 0 && !card.task) {
+				// 悬停在卡片主体上时把两个鼠标手势说出来（用户口径：提示放 tooltip，不占底部那一行）
+				lastHit = "props_hint";
+				tooltip(graphics, mx, my, List.of(tr("tip.copy_paste_props")));
+				return true;
 			}
 			if (click == 0) {
 				lastHit = "background";
@@ -4298,6 +4340,9 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		ArmProgramEntry created = ArmProgramEntry.fresh(OperationType.TAKE);
 		BlockPos origin = currentCardOrigin();
 		created.offset = newEntryOffset(origin, defaultNewEntryWorldPos());
+		// ★ 交互面也跟着"看向"来（用户本轮反馈：所有需要面的操作都默认朝上）。
+		//   与 offset 同一个前提（卡上有原点才有"看向哪"这回事），判据抽在 newEntryFace 里。
+		created.face = newEntryFace(origin, lookedAtFace());
 		task.entries.add(index, created);
 		// 自动更正序号（用户 2026-10-20）：插入点之后的数字落点整体 +1，原来"跳到 N"仍指向同一条
 		fixJumpsAfterInsert(task, index, 1);
@@ -4352,6 +4397,32 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	 */
 	private static BlockPos newEntryOffset(@Nullable BlockPos origin, BlockPos lookedAt) {
 		return origin == null ? BlockPos.ZERO : lookedAt.subtract(origin);
+	}
+
+	/**
+	 * 新条目的默认交互面（用户本轮：<i>"所有的需要面的操作都是默认的上面"</i>）。
+	 *
+	 * <p>纯函数部分：<b>有原点 + 真的有看向的面</b> ⇒ 用那个面；否则 {@link Direction#UP}（原行为）。
+	 * 没有原点就退回 UP，与 {@link #newEntryOffset} 同一条判据 —— 没设原点时既没有相对坐标、
+	 * 也没有"看向哪"这回事，两者必须同进退，否则会出现"坐标按看向算、面却按默认算"的分裂。
+	 *
+	 * <p>反证：把 {@code lookedFace == null} 那一半删掉（无条件用 lookedFace）⇒ 没看向方块时
+	 * 面会变成 {@code null} 或抛异常；把 {@code origin == null} 那一半删掉 ⇒
+	 * 自检 {@code newEntryOffsetProblem} 里的 "没原点必须 UP" 变红。
+	 */
+	private static Direction newEntryFace(@Nullable BlockPos origin, @Nullable Direction lookedFace) {
+		if (origin == null || lookedFace == null)
+			return Direction.UP;
+		return lookedFace;
+	}
+
+	/** 玩家准星指着的那个面；没指着方块（空气 / 实体）⇒ {@code null}。 */
+	@Nullable
+	private Direction lookedAtFace() {
+		if (minecraft != null && minecraft.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+			&& hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK)
+			return hit.getDirection();
+		return null;
 	}
 
 	/** 新条目的默认世界位置：看向的方块 → 没有就用玩家脚下；都没有才退回原点（等价于偏移 0）。 */
@@ -4832,6 +4903,13 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		if (!withOrigin.equals(expected))
 			return "设了原点时自动填入的偏移不是「看向的方块 − 原点」（期望 " + expected.toShortString() + "，实际 "
 				+ withOrigin.toShortString() + "）—— 那个好用的自动填入不能丢";
+		// ★ 交互面也跟着"看向"来（用户本轮：所有需要面的操作都默认朝上）
+		if (newEntryFace(origin, Direction.NORTH) != Direction.NORTH)
+			return "有原点、看向北面时新条目的面不是北 —— 需要面的操作会永远是「上面」";
+		if (newEntryFace(null, Direction.NORTH) != Direction.UP)
+			return "没设原点时新条目的面应当是默认的「上面」（与偏移同一条判据：没原点就没有「看向哪」）";
+		if (newEntryFace(origin, null) != Direction.UP)
+			return "准星没指着方块时新条目的面应当是「上面」（不能拿到 null）";
 		// ★ 原点**从哪一份卡上读**（用户反馈"新条目坐标总是 0 0 0"的真正原因）：
 		//   菜单里那张卡是打开时的副本，服务端之后写的原点进不去 ⇒ 主手是卡时必须只信主手那份。
 		BlockPos menuStale = new BlockPos(7, 7, 7);
@@ -4843,6 +4921,42 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 				+ " —— 编辑器打开之后才设的原点会被当成没设，新条目恒为 0,0,0（用户报的就是这条）";
 		if (!menuStale.equals(preferLiveOrigin(false, origin, menuStale)))
 			return "主手不是卡（自检环境 / 卡被挪走）时没有退回菜单副本";
+		return null;
+	}
+
+	/**
+	 * 自检：<b>中键复制 / 右键粘贴的边界</b>（{@link ArmProgramEntry#pasteAttributesFrom}）。
+	 *
+	 * <p>为什么值得测：这条功能的意义就是"批量套同一份设置"（九台燃烧室各一条「放入」，
+	 * 失败后都跳过），所以搬漏了等于白做；而<b>搬多了</b>更糟 —— 坐标/朝向被搬走会让九条
+	 * 全部指向同一个方块，界面上看起来还挺正常。
+	 *
+	 * <p>反证：把 {@code offset}/{@code face} 也搬进 {@code pasteAttributesFrom} ⇒ ② 红；
+	 * 把 {@code note} 搬进去 ⇒ ③ 红；漏掉 {@code onTimeout} ⇒ ① 红。
+	 */
+	private static String pasteAttributesProblem() {
+		ArmProgramEntry source = ArmProgramEntry.fresh(OperationType.DEPOSIT);
+		source.offset = new BlockPos(3, 0, 0);
+		source.face = Direction.NORTH;
+		source.onTimeout = ArmProgramEntry.SkipAction.CONTINUE; // 「失败后跳过」
+		source.failAmount = 5;
+		source.count = 16;
+
+		ArmProgramEntry target = ArmProgramEntry.fresh(OperationType.DEPOSIT);
+		target.offset = new BlockPos(0, 0, 7);
+		target.face = Direction.DOWN;
+		target.note = "7 号";
+		target.pasteAttributesFrom(source);
+
+		if (target.onTimeout != ArmProgramEntry.SkipAction.CONTINUE || target.failAmount != 5 || target.count != 16)
+			return "属性没搬过去（失败后 / 重试窗口 / 个数）—— 批量套设置的用处就没了";
+		if (!target.offset.equals(new BlockPos(0, 0, 7)) || target.face != Direction.DOWN)
+			return "坐标或朝向被搬走了（现在 offset=" + target.offset.toShortString() + " face=" + target.face
+				+ "）—— 每条瞄的是不同的方块/面，搬过去必然全指同一格";
+		if (!"7 号".equals(target.note))
+			return "备注被搬走了 —— 备注是写给这一条看的话，不是可复用的设置";
+		if (target.op != OperationType.DEPOSIT)
+			return "操作类型被改掉了 —— 粘的是属性，不是「变成另一个操作」";
 		return null;
 	}
 
@@ -5492,6 +5606,10 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 			String opSwitchOffset = opSwitchKeepsOffsetProblem();
 			if (opSwitchOffset != null && problem == null)
 				problem = "切换操作保留坐标: " + opSwitchOffset;
+			// ★ 中键复制 / 右键粘贴属性的边界（用户本轮：批量套「失败后跳过」）
+			String pasteAttrs = pasteAttributesProblem();
+			if (pasteAttrs != null && problem == null)
+				problem = "复制粘贴属性: " + pasteAttrs;
 			// ★ 「自动更正序号」的映射规则 + 「坐标偏移」的作用域（用户 2026-10-20）
 			String autoFixShift = autoFixAndShiftProblem();
 			if (autoFixShift != null && problem == null)
