@@ -2238,9 +2238,21 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 				return true;
 			}
 			if (click < 0 && !card.task) {
-				// 悬停在卡片主体上时把两个鼠标手势说出来（用户口径：提示放 tooltip，不占底部那一行）
+				// 悬停在卡片主体上时把两个鼠标手势说出来（用户口径：提示放 tooltip，不占底部那一行）。
+				// 三行、**一行一个 Component**（见 noteTipLines：带 \n 的整段在装得下屏幕时不会断行）。
+				// 第三行就是上面那条 Shift 悬停的说明 —— 按住 Shift 时 refs 那一支会先返回，
+				// 于是"按住 shift 看到的东西"与这行字对得上。
 				lastHit = "props_hint";
-				tooltip(graphics, mx, my, List.of(tr("tip.copy_paste_props")));
+				List<Component> propsTip = new ArrayList<>();
+				propsTip.add(tr("tip.copy_props"));
+				// 还没复制过东西时把"右键粘贴"压暗：写得出来但不假装现在能用
+				Component paste = tr("tip.paste_props");
+				propsTip.add(copiedAttributes == null ? paste.copy()
+					.withStyle(ChatFormatting.DARK_GRAY) : paste);
+				propsTip.add(tr("tip.shift_refs")
+					.copy()
+					.withStyle(ChatFormatting.DARK_GRAY));
+				tooltip(graphics, mx, my, propsTip);
 				return true;
 			}
 			if (click == 0) {
@@ -7469,6 +7481,18 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	};
 
 	/**
+	 * 「复制 / 粘贴属性」这一组键（用户本轮：中键复制、右键粘贴）。
+	 *
+	 * <p>为什么要进这张表：本轮就是这么翻车的 —— 键写成了 {@code create_sequenced_mechanical_arm.tip.*}，
+	 * 少了 {@code gui.editor.} 这一层（{@link #tr} 会自动加），界面于是直接显示那串裸键名，
+	 * 而编译、运行、其余自检全都不报错。所以这组必须由自检按**完整键**盯着。
+	 */
+	private static final String[] PROPS_LANG_KEYS = {
+		"tip.copy_props", "tip.paste_props", "tip.shift_refs",
+		"status.props_copied", "status.props_pasted"
+	};
+
+	/**
 	 * 自检 12：两个语言文件的**键集必须完全一致**，且本轮要用的键都得在（§7.16b 四 断言 12）。
 	 *
 	 * <p>为什么值得一条断言：`opt.<枚举小写>` 是**派生**出来的键，枚举一改名（`WAIT_SIGNAL → SIGNAL`）
@@ -7527,6 +7551,14 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 			}
 			// 「跳转落点」那一组（失效落点 n5 / 反向引用"谁跳到我这里"）
 			for (String key : JUMP_LANG_KEYS) {
+				String full = prefix + key;
+				if (!zh.containsKey(full))
+					missing.add("zh:" + key);
+				if (!en.containsKey(full))
+					missing.add("en:" + key);
+			}
+			// 「复制 / 粘贴属性」那一组（用户本轮）
+			for (String key : PROPS_LANG_KEYS) {
 				String full = prefix + key;
 				if (!zh.containsKey(full))
 					missing.add("zh:" + key);

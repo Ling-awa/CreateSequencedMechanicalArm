@@ -368,8 +368,9 @@
   "advancement.create_sequenced_mechanical_arm.program_hand.desc": "拿到一条可编程动力臂 —— 从此它按你写下的顺序干活。",
   "advancement.create_sequenced_mechanical_arm.well_thought": "深思熟虑",
   "advancement.create_sequenced_mechanical_arm.well_thought.desc": "往一条臂里灌进 32 条以上的操作。",
-  "create_sequenced_mechanical_arm.status.props_copied": "已复制这一条的属性（右键粘给别的条目，跨任务也行）",
-  "create_sequenced_mechanical_arm.status.props_pasted": "已粘贴属性",
-  "create_sequenced_mechanical_arm.tip.copy_paste_props": "中键：复制这一条的属性\n右键：把复制来的属性粘到这一条",
-  "create_sequenced_mechanical_arm.tip.paste_props": "右键：把复制来的属性粘到这一条"
+  "create_sequenced_mechanical_arm.gui.editor.status.props_copied": "已复制这一条的属性（右键粘给别的条目，跨任务也行）",
+  "create_sequenced_mechanical_arm.gui.editor.status.props_pasted": "已粘贴属性",
+  "create_sequenced_mechanical_arm.gui.editor.tip.copy_props": "中键复制属性",
+  "create_sequenced_mechanical_arm.gui.editor.tip.paste_props": "右键粘贴属性",
+  "create_sequenced_mechanical_arm.gui.editor.tip.shift_refs": "按住 shift 查看跳转情况"
 }

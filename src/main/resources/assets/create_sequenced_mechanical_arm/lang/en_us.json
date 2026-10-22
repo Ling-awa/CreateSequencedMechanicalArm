@@ -368,8 +368,9 @@
   "advancement.create_sequenced_mechanical_arm.program_hand.desc": "Get a programmable mechanical arm: from now on it works in the order you wrote down.",
   "advancement.create_sequenced_mechanical_arm.well_thought": "Well Thought Out",
   "advancement.create_sequenced_mechanical_arm.well_thought.desc": "Load more than 32 operations into a single arm.",
-  "create_sequenced_mechanical_arm.status.props_copied": "Copied this entry's properties (right-click another entry to paste, even in another task)",
-  "create_sequenced_mechanical_arm.status.props_pasted": "Properties pasted",
-  "create_sequenced_mechanical_arm.tip.copy_paste_props": "Middle click: copy this entry's properties\nRight click: paste copied properties onto this entry",
-  "create_sequenced_mechanical_arm.tip.paste_props": "Right click: paste copied properties onto this entry"
+  "create_sequenced_mechanical_arm.gui.editor.status.props_copied": "Copied this entry's properties (right-click another entry to paste, even in another task)",
+  "create_sequenced_mechanical_arm.gui.editor.status.props_pasted": "Properties pasted",
+  "create_sequenced_mechanical_arm.gui.editor.tip.copy_props": "Middle click to copy properties",
+  "create_sequenced_mechanical_arm.gui.editor.tip.paste_props": "Right click to paste properties",
+  "create_sequenced_mechanical_arm.gui.editor.tip.shift_refs": "Hold shift to see what jumps here"
 }
