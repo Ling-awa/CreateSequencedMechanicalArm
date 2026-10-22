@@ -294,49 +294,49 @@ public class ArmProgramEntry {
 	 * <p>用户的场景就是这条方法存在的理由：给九台烈焰人燃烧室供燃料 = 九条「放入」，
 	 * 属性（失败后跳过）完全一样、坐标各不相同。一条条手点「失败后 → 滚轮 → 跳过」很折磨。
 	 *
-	 * <p><b>搬什么</b>：失败与成功的出口（含两个落点）、重试窗口、「潜行」开关、
-	 * 「个数」与模式、前摇、过滤（来源 + 物品）、等待、收发信号（模式 / 距离 / 频率）、
-	 * 调用（次数）、卸货（方式 / 数量）、图标。
-	 *
-	 * <p><b>不搬什么</b>（三条，都是"这一条自己的东西"）：
+	 * <h2>只搬「属性编辑面板里那些」（= 卡片上的胶囊）</h2>
+	 * 用户第二轮口径（原话）：<i>"不要复制重要信息，只复制来自属性编辑的属性"</i> ——
+	 * 因为他发现「调用的任务」「过滤的过滤物品」也被搬了，那是内容、不是设置。
+	 * 所以这里<b>只搬 {@code ArmProgramScreen#entryProps} 里那五组</b>：
 	 * <ul>
-	 *   <li>{@link #op}：粘的是<b>属性</b>，不是"把你变成另一个操作"；</li>
-	 *   <li>{@link #offset} / {@link #face}：每条瞄的是不同的方块/面，搬过去必然错
-	 *       （九台燃烧室那一例正是如此）；</li>
-	 *   <li>{@link #note} / {@link #errorMessage}：这两处是<b>写给这一条看的话</b>
-	 *       （"3 号燃烧室没燃料了"），不是可复用的设置。</li>
+	 *   <li>成功后：{@code onSuccess} + 落点；</li>
+	 *   <li>失败后：{@code onTimeout} + 落点 + 重试窗口（{@code failAmount} × {@code failUnit}）；</li>
+	 *   <li>卸货：{@code unloadRepeat} / {@code unloadAmount}；</li>
+	 *   <li>调用：{@code callRepeat}（次数）/ {@code callShift}（偏移）。</li>
 	 * </ul>
 	 *
-	 * <p>⚠️ 操作专属的字段（比如「调用」的 {@code callTarget}）也会被搬，但粘贴到别的操作上时
-	 * 它们<b>是惰性的</b>：写出侧只为自己那个操作写键（{@code save} / {@code ScriptDecompiler}），
-	 * 运行时不读无关字段 —— 与"切操作时不清这些"是同一条既有纪律。
+	 * <h2>不搬什么（都是"这一条自己的内容"，不是可复用的设置）</h2>
+	 * <ul>
+	 *   <li>{@code op} / {@code offset} / {@code face}：操作类型与目标本体；</li>
+	 *   <li>{@code callTarget}：<b>调用的任务名</b> —— 用户点名的第一条；</li>
+	 *   <li>{@code filterItem} / {@code filterSource}：<b>过滤的物品</b>（在过滤什么）—— 用户点名的第二条；</li>
+	 *   <li>{@code count} / {@code countMode} / {@code sneaking} / {@code wait*} / {@code signal*} / {@code delay}：
+	 *       用户后面几轮把它们从"属性"挪到了动作头的<b>基础内容</b>里（见 {@code entryProps} 的注释），
+	 *       属性面板里根本没有它们，所以不搬；</li>
+	 *   <li>{@code note} / {@code errorMessage}：写给这一条看的话；</li>
+	 *   <li>{@code icon}：这一条自己的图标。</li>
+	 * </ul>
+	 *
+	 * <p>⚠️ 操作专属的字段（例如「卸货」的那两个）粘到别的操作上时是<b>惰性的</b>：写出侧只为
+	 * 自己那个操作写键，运行时不读无关字段 —— 与"切操作时不清这些"是同一条既有纪律。
 	 */
 	public void pasteAttributesFrom(ArmProgramEntry other) {
 		if (other == null || other == this)
 			return;
-		delay = other.delay;
-		sneaking = other.sneaking;
+		// 成功后
+		onSuccess = other.onSuccess;
+		successTarget = other.successTarget;
+		// 失败后（去向 + 落点 + 重试窗口）
+		onTimeout = other.onTimeout;
+		timeoutTarget = other.timeoutTarget;
 		failAmount = other.failAmount;
 		failUnit = other.failUnit;
-		onSuccess = other.onSuccess;
-		onTimeout = other.onTimeout;
-		successTarget = other.successTarget;
-		timeoutTarget = other.timeoutTarget;
-		count = other.count;
-		countMode = other.countMode;
-		filterItem = other.filterItem.copy();
-		filterSource = other.filterSource;
-		waitAmount = other.waitAmount;
-		waitUnit = other.waitUnit;
-		waitForPowered = other.waitForPowered;
-		signalMode = other.signalMode;
-		signalRange = other.signalRange;
-		frequency = other.frequency;
-		callRepeat = other.callRepeat;
-		callTarget = other.callTarget;
-		icon = other.icon.copy();
+		// 卸货
 		unloadRepeat = other.unloadRepeat;
 		unloadAmount = other.unloadAmount;
+		// 调用
+		callRepeat = other.callRepeat;
+		callShift = other.callShift;
 	}
 
 	/**

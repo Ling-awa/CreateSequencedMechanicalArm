@@ -4939,12 +4939,15 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	/**
 	 * 自检：<b>中键复制 / 右键粘贴的边界</b>（{@link ArmProgramEntry#pasteAttributesFrom}）。
 	 *
-	 * <p>为什么值得测：这条功能的意义就是"批量套同一份设置"（九台燃烧室各一条「放入」，
-	 * 失败后都跳过），所以搬漏了等于白做；而<b>搬多了</b>更糟 —— 坐标/朝向被搬走会让九条
-	 * 全部指向同一个方块，界面上看起来还挺正常。
+	 * <p>用户两轮口径合起来就是判据：<b>只搬"属性编辑面板里那些"</b>（{@link #entryProps} 的五组胶囊），
+	 * 其它一概不动 —— 第一轮他点名"调用的任务、过滤的过滤物品"被搬走了（那是内容不是设置），
+	 * 第二轮把个数 / 潜行也归到了动作头的基础内容里。
 	 *
-	 * <p>反证：把 {@code offset}/{@code face} 也搬进 {@code pasteAttributesFrom} ⇒ ② 红；
-	 * 把 {@code note} 搬进去 ⇒ ③ 红；漏掉 {@code onTimeout} ⇒ ① 红。
+	 * <p>为什么值得测：搬漏了等于白做；<b>搬多了更糟</b> —— 坐标/过滤物品/调用任务被搬走之后，
+	 * 界面上看起来还挺正常，跑起来才是一整串指错地方的操作。
+	 *
+	 * <p>反证：把 {@code offset}/{@code face} 搬进去 ⇒ ② 红；把 {@code callTarget} 或
+	 * {@code filterItem} 搬进去 ⇒ ④ 红；漏掉 {@code onTimeout} ⇒ ① 红。
 	 */
 	private static String pasteAttributesProblem() {
 		ArmProgramEntry source = ArmProgramEntry.fresh(OperationType.DEPOSIT);
@@ -4952,7 +4955,11 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		source.face = Direction.NORTH;
 		source.onTimeout = ArmProgramEntry.SkipAction.CONTINUE; // 「失败后跳过」
 		source.failAmount = 5;
+		// 内容类字段：这些**不许**被搬（用户点名的那两个 + 个数的样例）
+		source.callTarget = "子任务A";
+		source.filterItem = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT);
 		source.count = 16;
+		source.note = "源备注";
 
 		ArmProgramEntry target = ArmProgramEntry.fresh(OperationType.DEPOSIT);
 		target.offset = new BlockPos(0, 0, 7);
@@ -4960,8 +4967,8 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		target.note = "7 号";
 		target.pasteAttributesFrom(source);
 
-		if (target.onTimeout != ArmProgramEntry.SkipAction.CONTINUE || target.failAmount != 5 || target.count != 16)
-			return "属性没搬过去（失败后 / 重试窗口 / 个数）—— 批量套设置的用处就没了";
+		if (target.onTimeout != ArmProgramEntry.SkipAction.CONTINUE || target.failAmount != 5)
+			return "属性没搬过去（失败后 / 重试窗口）—— 批量套设置的用处就没了";
 		if (!target.offset.equals(new BlockPos(0, 0, 7)) || target.face != Direction.DOWN)
 			return "坐标或朝向被搬走了（现在 offset=" + target.offset.toShortString() + " face=" + target.face
 				+ "）—— 每条瞄的是不同的方块/面，搬过去必然全指同一格";
@@ -4969,6 +4976,11 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 			return "备注被搬走了 —— 备注是写给这一条看的话，不是可复用的设置";
 		if (target.op != OperationType.DEPOSIT)
 			return "操作类型被改掉了 —— 粘的是属性，不是「变成另一个操作」";
+		if (!target.callTarget.isEmpty() || !target.filterItem.isEmpty() || target.count == 16)
+			return "内容类字段被搬走了（调用任务=" + target.callTarget + " 过滤物品="
+				+ target.filterItem.getHoverName()
+					.getString() + " 个数=" + target.count + "）—— 用户口径：只搬属性编辑面板里的属性，"
+				+ "调用的任务 / 过滤的物品属于这一条自己的内容";
 		return null;
 	}
 
