@@ -532,6 +532,20 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	private final Map<String, Integer> pointers = new HashMap<>();
 
 	/**
+	 * 「切到不需要坐标的操作」时**暂存**那份坐标（用户本轮：切回来要还在）。
+	 *
+	 * <p>为什么存在这里而不是模型里：模型有一条纪律 —— <b>不需要坐标的条目 {@code offset} 恒为 0</b>
+	 *（{@code ArmProgramEntry.load} 的自愈、{@code ScriptDecompiler} 的写出、{@code ScriptParser} 的
+	 * 解析三处同口径，为的是不让"这条曾经是别的操作"的残留坐标一路写进 {@code .sma} 变噪声）。
+	 * 在模型里加一个"存得下来但运行时永远不读"的字段正是那条纪律要避免的东西，所以备忘放在界面上：
+	 * 它只是**这次编辑会话**里的记忆，关掉界面就没了。
+	 *
+	 * <p>用 {@link java.util.IdentityHashMap}：键是条目**对象本身**（条目的 equals 是值语义，
+	 * 同一份内容的两条条目不该共享这份备忘）。
+	 */
+	private final Map<ArmProgramEntry, BlockPos> rememberedOffsets = new java.util.IdentityHashMap<>();
+
+	/**
 	 * 一个列表**第一次**被打开时，指针该在哪。
 	 *
 	 * <p>任务页 = **正在编辑的那个任务**。用户实测：界面关掉再开、切到任务页，指针指着任务 1 而实际在任务 2 ——
@@ -3149,8 +3163,15 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 					//   这与 ArmProgramEntry.load 的自愈、ScriptDecompiler / ScriptParser 的口径是同一条：
 					//   "这类操作的 offset 恒为 0"是模型定义的一部分。
 					//   ⚠️ 判据用**条目级**的 needsTarget()：过滤的容器模式有坐标（它是数据参数），不能清。
-					if (!entry.needsTarget())
-						entry.offset = BlockPos.ZERO;
+					//
+					//   ★ 但**清掉 ≠ 忘掉**（用户本轮反馈："坐标一切换操作就会重设为 0 0 0，应该可以随切换保留"）：
+					//   切走时把那份坐标记进 {@link #rememberedOffsets}，切回来时还原。
+					//   备忘只活在这次编辑会话里（不进模型、不进卡）：模型里"不需要坐标 ⇒ offset 恒为 0"
+					//   的纪律一个字都没放松，而玩家来回比较两种操作时不会再丢坐标。
+					BlockPos keptOffset = offsetAfterOpSwitch(entry, rememberedOffsets.get(entry));
+					if (!entry.needsTarget() && !entry.offset.equals(BlockPos.ZERO))
+						rememberedOffsets.put(entry, entry.offset);
+					entry.offset = keptOffset;
 					// ★ 「潜行开关」**只对「使用」有意义**（判据 isSneakUse）⇒ 切到别的操作就归零，
 					//   与上面那条"不需要坐标就清坐标"同一条纪律：模型里不留"存不下来、也跑不到"的字段。
 					//   （读盘那一侧由 ArmProgramEntry.load 的自愈兜着，两处口径相同。）
@@ -4345,6 +4366,26 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	}
 
 	/**
+	 * 切换操作之后，这条条目该用的坐标（纯函数，自检直接喂反例）。
+	 *
+	 * <p>规则：新的操作<b>要坐标</b> ⇒ 保留现值；现值是 0,0,0 而备忘里有旧值 ⇒ 用旧值还原。
+	 * <b>不要坐标</b> ⇒ 恒为 0,0,0（模型定义，见 {@code ArmProgramEntry.load} 的自愈）。
+	 *
+	 * <p>为什么"还原"只在现值为 0,0,0 时才做：0,0,0 是个**合法坐标**（指向臂自身），
+	 * 玩家也可能是自己把它改成 0 的 —— 那种情况保留玩家的选择，别拿备忘去覆盖。
+	 *
+	 * @param entry      已经带上**新**操作的条目（本方法只看它）
+	 * @param remembered 备忘里那份"上一次需要坐标时的坐标"，可以为 {@code null}
+	 */
+	private static BlockPos offsetAfterOpSwitch(ArmProgramEntry entry, @Nullable BlockPos remembered) {
+		if (!entry.needsTarget())
+			return BlockPos.ZERO;
+		if (remembered != null && entry.offset.equals(BlockPos.ZERO))
+			return remembered;
+		return entry.offset;
+	}
+
+	/**
 	 * 卡上的**录制原点** —— <b>以玩家主手那张卡的实时值为准</b>，菜单里那份副本只作最后兜底。
 	 *
 	 * <p>★ 为什么必须这样（用户反馈"新条目坐标总是 0 0 0"的真正原因）：
@@ -4802,6 +4843,41 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 				+ " —— 编辑器打开之后才设的原点会被当成没设，新条目恒为 0,0,0（用户报的就是这条）";
 		if (!menuStale.equals(preferLiveOrigin(false, origin, menuStale)))
 			return "主手不是卡（自检环境 / 卡被挪走）时没有退回菜单副本";
+		return null;
+	}
+
+	/**
+	 * 自检：<b>切换操作时坐标不该丢</b>（用户本轮："坐标一切换操作就会重设为 0 0 0，应该可以随切换保留"）。
+	 *
+	 * <p>为什么值得单测：真实的操作序列是"取出 → 调用 → 又切回取出"这种来回比较，
+	 * 而模型那条"不需要坐标 ⇒ offset 恒为 0"的纪律会在中间那一步把坐标清掉 ——
+	 * 看起来像"切一下坐标就没了"，但纪律本身不能放松（保存 / 脚本文本 / 读盘自愈都靠它）。
+	 * 于是正确性全落在 {@link #offsetAfterOpSwitch} 这一个纯函数上。
+	 *
+	 * <p>反证三条：把"还原"那支删掉 ⇒ ① 红；把 {@code entry.offset.equals(ZERO)} 这个前提删掉
+	 * （无条件用备忘）⇒ ② 红（玩家自己填的 0,0,0 会被旧值覆盖）；把"不需要坐标 ⇒ ZERO"删掉 ⇒ ③ 红。
+	 */
+	private static String opSwitchKeepsOffsetProblem() {
+		BlockPos remembered = new BlockPos(5, 0, -3);
+
+		// ① 切回需要坐标的操作时，0,0,0 的位置由备忘还原
+		ArmProgramEntry back = ArmProgramEntry.fresh(OperationType.TAKE);
+		if (!remembered.equals(offsetAfterOpSwitch(back, remembered)))
+			return "切回「取出」时没有还原备忘里的坐标（期望 " + remembered.toShortString() + "）";
+
+		// ② 玩家自己填的值优先：现值不是 0,0,0 就不许拿备忘覆盖
+		ArmProgramEntry typed = ArmProgramEntry.fresh(OperationType.TAKE);
+		typed.offset = new BlockPos(1, 2, 3);
+		if (!typed.offset.equals(offsetAfterOpSwitch(typed, remembered)))
+			return "现值是玩家自己填的 (1,2,3)，却被备忘 " + remembered.toShortString() + " 覆盖了";
+
+		// ③ 切到不需要坐标的操作 ⇒ 恒为 0,0,0（模型纪律：脚本文本里不许留残留坐标）
+		ArmProgramEntry call = ArmProgramEntry.fresh(OperationType.CALL);
+		call.offset = new BlockPos(9, 9, 9);
+		BlockPos afterCall = offsetAfterOpSwitch(call, remembered);
+		if (!BlockPos.ZERO.equals(afterCall))
+			return "切到不需要坐标的操作后 offset 不是 0,0,0（是 " + afterCall.toShortString()
+				+ "）—— 那串残留坐标会一路写进 .sma";
 		return null;
 	}
 
@@ -5412,6 +5488,10 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 			String newEntryOffset = newEntryOffsetProblem();
 			if (newEntryOffset != null && problem == null)
 				problem = "新条目的默认偏移: " + newEntryOffset;
+			// ★ 切换操作时坐标随切换保留（用户本轮："坐标一切换操作就会重设为 0 0 0"）
+			String opSwitchOffset = opSwitchKeepsOffsetProblem();
+			if (opSwitchOffset != null && problem == null)
+				problem = "切换操作保留坐标: " + opSwitchOffset;
 			// ★ 「自动更正序号」的映射规则 + 「坐标偏移」的作用域（用户 2026-10-20）
 			String autoFixShift = autoFixAndShiftProblem();
 			if (autoFixShift != null && problem == null)
