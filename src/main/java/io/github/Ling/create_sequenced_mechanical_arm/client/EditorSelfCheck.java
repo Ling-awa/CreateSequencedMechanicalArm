@@ -3,6 +3,7 @@ package io.github.Ling.create_sequenced_mechanical_arm.client;
 import com.mojang.logging.LogUtils;
 
 import io.github.Ling.create_sequenced_mechanical_arm.Create_sequenced_mechanical_arm;
+import io.github.Ling.create_sequenced_mechanical_arm.item.OperationTableHandler;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmEntryText;
 
 import net.minecraft.client.Minecraft;
@@ -55,6 +56,8 @@ public class EditorSelfCheck {
 			logChecked("步骤文案结构", ArmEntryText::selfCheck);
 			// 副手清单 HUD 的显示模型（用户第二十七轮：已完成/当前/下一个 + 8 行窗口）
 			logChecked("副手清单 HUD", () -> ClipboardChecklistOverlay.INSTANCE.selfCheck());
+			// 换卡判据（用户第九十轮：多张操作表之间切换时，青色状态行不更新）
+			logChecked("换卡判据", OperationTableHandler::cardSwitchSelfCheck);
 		} finally {
 			running = false; // 异常也要复位：不复位就等于整个游戏静音（UI 那一类）
 		}

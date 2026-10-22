@@ -28,6 +28,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -50,7 +51,8 @@ import java.util.Objects;
  * {@code ArmInteractionPointHandler}（那边是零 GUI 录入的原版先例）：
  *
  * <ul>
- *   <li>手持操作表 → 进入会话；<b>换卡</b>（换成别的物品）才重建会话</li>
+ *   <li>手持操作表 → 进入会话；<b>换卡</b>（换成别的物品，或<b>换了一格</b>——见 {@link #isCardSwitch}）
+ *       才重报状态行</li>
  *   <li><b>Alt + 滚轮</b> → 唯一的滚轮手势：录入模式切当前操作（界面见 {@link OperationSelectionOverlay}），
  *       编辑模式切"正在编辑的任务"</li>
  *   <li><b>右键方块</b> → 录入一条（记的是<b>世界坐标 + 点击面</b>，进模型时按**卡上的录制原点**
@@ -114,7 +116,12 @@ public class OperationTableHandler {
 	 */
 	@Nullable
 	private static BlockPos currentOrigin;
+	/** 「手上没有卡」的槽位值（快捷栏下标永远 ≥ 0）。 */
+	private static final int NO_SLOT = -1;
+	/** 上一次认定的那张卡（只用来判"是不是换卡"，见 {@link #isCardSwitch}）。 */
 	private static ItemStack tracked = ItemStack.EMPTY;
+	/** 那张卡当时在**哪一格**（快捷栏下标）；{@link #NO_SLOT} = 手上没有卡。 */
+	private static int trackedSlot = NO_SLOT;
 	/** 客户端 tick 计数 + 上次发删除包的时刻（见 {@link #REMOVE_INTERVAL}）。 */
 	private static int tickCounter;
 	private static int lastRemoveTick = -REMOVE_INTERVAL;
@@ -136,6 +143,7 @@ public class OperationTableHandler {
 		Level level = mc.level;
 		if (player == null || level == null) {
 			tracked = ItemStack.EMPTY;
+			trackedSlot = NO_SLOT;
 			OperationSelectionOverlay.INSTANCE.tick(false); // 否则 HUD 会永远留在屏幕上
 			ClipboardChecklistOverlay.INSTANCE.hide();
 			return;
@@ -143,6 +151,7 @@ public class OperationTableHandler {
 		ItemStack card = player.getMainHandItem();
 		if (!OperationTableItem.isTable(card)) {
 			tracked = ItemStack.EMPTY;
+			trackedSlot = NO_SLOT;
 			// 没拿卡 ⇒ "有没有原点"回到未知的默认（没设）：否则上一张卡的原点会让右键录制
 			// 在这里放行、到服务端才被拒（玩家看到的红字来源就对不上了）。
 			currentOrigin = null;
@@ -162,7 +171,7 @@ public class OperationTableHandler {
 			: Math.max(0, Math.min(program.editorTask, program.tasks.size() - 1));
 		String cardName = cardTask < 0 ? null : program.task(cardTask).name;
 
-		boolean newCard = tracked.isEmpty() || tracked.getItem() != card.getItem();
+		boolean newCard = isCardSwitch(tracked, trackedSlot, card, player.getInventory().selected);
 		if (newCard)
 			pushPending = false; // 换卡了：那张卡的 NBT 才是权威，之前发出的请求作废
 
@@ -177,6 +186,7 @@ public class OperationTableHandler {
 
 		if (newCard || (trustCard && (mode != cardMode || currentTask != cardTask))) {
 			tracked = card.copy();
+			trackedSlot = player.getInventory().selected;
 			if (trustCard) {
 				mode = cardMode;
 				currentTask = cardTask;
@@ -527,6 +537,49 @@ public class OperationTableHandler {
 	}
 
 	// ————————————————————————— 辅助 —————————————————————————
+
+	/**
+	 * 「手上是不是换了一张卡」—— 状态行要不要重报，只看这一个判据。
+	 *
+	 * <p>★ <b>为什么不能只比物品</b>（用户第九十轮反馈：<i>"当我在多个不同表之间连续切换的时候，
+	 * 这个蓝色提示不会更新"</i>）：所有操作表是<b>同一个物品</b>，两张不同的表在物品这一层长得一模一样，
+	 * 所以过去的 {@code tracked.getItem() != card.getItem()} 在"从这张表切到那张表"时恒为 false ——
+	 * {@link #status} 一次都不发，那条青色的「录入 · 任务 N「名字」· 操作」就永远停在上一张表上。
+	 *
+	 * <p>补上<b>快捷栏下标</b>：换卡（按数字键 / 滚轮切槽）⇒ 下标变了 ⇒ 算换卡。
+	 *
+	 * <p><b>为什么不去比卡上的内容</b>：录制时卡的 NBT 每一条都在变（{@code ArmProgramText} 一整串文本），
+	 * 拿内容当身份的话"录一条"就会被当成"换了一张卡"，每录一条重报一次状态行、把刚弹出的
+	 * 「已录入」盖掉 —— 那正是上一轮修掉的毛病（见 {@link #onClientTick} 里那段注释）。
+	 *
+	 * <p>代价（已知且有意接受）：把<b>同一张卡</b>拖到别的格也算换卡，多发一句 3 秒后自己消失的青字；
+	 * 而把<b>另一张表</b>拖进同一个格里则认不出来 —— 那需要卡上有 id，本轮不做。
+	 */
+	static boolean isCardSwitch(ItemStack tracked, int trackedSlot, ItemStack card, int slot) {
+		return tracked.isEmpty() || tracked.getItem() != card.getItem() || slot != trackedSlot;
+	}
+
+	/**
+	 * 客户端自检：换卡判据（用户第九十轮那条 bug 的反证）。
+	 *
+	 * <p>为什么自检要单独拎出来：这条判据错的时候<b>编译不报错、日志不报错、服务端自检也碰不到</b>
+	 * （它纯客户端，症状只有"手上这张表的状态行不刷新"），只能靠一个能在日志里读出数字的断言兜着。
+	 * 反证：把 {@link #isCardSwitch} 改回只比物品 ⇒ 第二条断言立刻变红。
+	 */
+	public static String cardSwitchSelfCheck() {
+		// 两张"操作表"：同一物品（判据本来就不看内容，见 isCardSwitch 的说明）
+		ItemStack a = new ItemStack(Items.PAPER);
+		ItemStack b = new ItemStack(Items.PAPER);
+		if (!isCardSwitch(ItemStack.EMPTY, NO_SLOT, a, 3))
+			return "手上原来是空的却没算换卡：拿卡那一下永远不会报状态行";
+		if (!isCardSwitch(a, 1, b, 2))
+			return "同一物品从 1 号格切到 2 号格不算换卡 —— 换表时状态行不会更新（用户第九十轮反馈的就是这一条）";
+		if (isCardSwitch(a, 1, b, 1))
+			return "同一格的同一张卡被算成换卡：每 tick 都会重报状态行，把「已录入」那类提示盖掉";
+		if (!isCardSwitch(a, 1, new ItemStack(Items.STICK), 1))
+			return "换成别的物品没算换卡";
+		return "OK(同物品换格=换卡, 同格=不算, 换物品=换卡)";
+	}
 
 	/** 当前操作：状态存在选择条里（它是"选哪个操作"的宿主），这里只是取用。 */
 	private static OperationType currentOp() {
