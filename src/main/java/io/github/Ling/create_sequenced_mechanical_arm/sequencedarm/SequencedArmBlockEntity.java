@@ -1318,6 +1318,9 @@ public class SequencedArmBlockEntity extends KineticBlockEntity implements Trans
 		// 而脉冲**结束**那一下同样是一次翻转 ⇒ 灭灯也一定会发包（不会把客户端留在常亮态）。
 		if (tickSignalActive())
 			sendData();
+		// 彩蛋「自给自足」：自己摇自己、且整张网络只有这一条臂在吃应力 ⇒ 颁发隐藏进度。
+		// 内部按 20 tick 节流、并按方块坐标错相位（见 {@link SelfSufficiency#tick}）。
+		SelfSufficiency.tick(this);
 	}
 
 	/**

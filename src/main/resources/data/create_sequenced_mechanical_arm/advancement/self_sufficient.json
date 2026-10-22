@@ -1,0 +1,29 @@
+{
+  "criteria": {
+    "self_sufficient": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "self_sufficient"
+    ]
+  ],
+  "display": {
+    "title": {
+      "translate": "advancement.create_sequenced_mechanical_arm.self_sufficient"
+    },
+    "description": {
+      "translate": "advancement.create_sequenced_mechanical_arm.self_sufficient.desc",
+      "color": "#DBA213"
+    },
+    "icon": {
+      "count": 1,
+      "id": "create:hand_crank"
+    },
+    "frame": "goal",
+    "hidden": true,
+    "show_toast": true,
+    "announce_to_chat": true
+  }
+}

@@ -10,6 +10,7 @@ import com.simibubi.create.content.kinetics.deployer.DeployerFakePlayer;
 import com.simibubi.create.content.kinetics.deployer.DeployerHandler;
 import com.simibubi.create.foundation.utility.BlockHelper;
 
+import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.ArmCrankBoost;
 import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmBlockEntity;
 
 import net.minecraft.core.BlockPos;
@@ -297,10 +298,23 @@ public class RightClickBridge {
 			boolean holdingSomething = !stack.isEmpty();
 			boolean notSneakBlocked = !(player.isShiftKeyDown() && holdingSomething)
 				|| stack.doesSneakBypassUse(level, clickedPos, player);
+			// ★ 彩蛋「自给自足」的前半句：这一下要是"使用手摇曲柄"，<b>先打标记</b>再调用 use ——
+			//   `HandCrankBlockEntity.turn()` 内部立刻就会重算容量（`updateGeneratedRotation` →
+			//   `notifyStressCapacityChange`，见 HandCrankCapacityMixin 的说明）。标记晚一行，
+			//   那一次算出来的就还是原版 8（256 SU），臂按 256 rpm 当场过载。
+			boolean cranking = ArmCrankBoost.isHandCrank(clickedState);
+			if (cranking)
+				ArmCrankBoost.mark(level, clickedPos);
 			if (useBlock != TriState.FALSE && notSneakBlocked
 				&& DeployerHandler.safeOnUse(clickedState, level, clickedPos, player, hand, hit)
-					.consumesAction())
+					.consumesAction()) {
+				if (cranking)
+					ArmCrankBoost.refreshCapacity(level, clickedPos);
 				return Result.SUCCESS;
+			}
+			// 没被方块接走 ⇒ 曲柄没转起来，标记立刻作废（别让随后 10 tick 里的容量重算误加成）
+			if (cranking)
+				ArmCrankBoost.unmark(level, clickedPos);
 
 			if (stack.isEmpty() || useItem == TriState.FALSE)
 				return Result.SUCCESS; // 手上没东西可用 —— 交互到此为止，算"已尝试"

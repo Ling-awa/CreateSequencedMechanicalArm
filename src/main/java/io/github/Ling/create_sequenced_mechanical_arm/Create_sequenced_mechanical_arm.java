@@ -1,8 +1,10 @@
 package io.github.Ling.create_sequenced_mechanical_arm;
 
 import com.mojang.logging.LogUtils;
+import com.simibubi.create.api.stress.BlockStressValues;
 import com.simibubi.create.content.kinetics.mechanicalArm.ArmInteractionPoint;
 import io.github.Ling.create_sequenced_mechanical_arm.mixin.ArmInteractionPointAccessor;
+import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.ArmCrankBoost;
 import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmRegistration;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.Registries;
@@ -72,6 +74,16 @@ public class Create_sequenced_mechanical_arm {
 
     private void commonSetup(final FMLCommonSetupEvent event) {
         LOGGER.info("Sequenced Mechanical Arm: common setup");
+        // 彩蛋「自给自足」的账本一半：**臂自己也要吃应力**（2 SU/rpm）。
+        // 在这之前臂是 0 消耗 —— 我们没往 BlockStressValues.IMPACTS 注册过，
+        // 而 getImpact 缺键就返回 0（create/api/stress/BlockStressValues.java:24-27），
+        // 于是臂白转、怎么带都不过载，用户那个"自循环"压根没有难度。
+        // 注册表的键是**方块**，值是"1 rpm 时的基数"，实际消耗 = 基数 × |该臂自己的转速|
+        //（KineticNetwork.getActualStressOf，:169-171）。
+        // 为什么包一层 enqueueWork：FMLCommonSetupEvent 是多线程并行跑的，而 Create 自己的
+        // 那些注册都在主线程收尾时发生，直接在这里写会与它抢同一个 SimpleRegistry 的 map。
+        event.enqueueWork(() -> BlockStressValues.IMPACTS.register(
+            SequencedArmRegistration.SEQUENCED_ARM.get(), () -> (double) ArmCrankBoost.ARM_STRESS_IMPACT));
     }
 
     // You can use SubscribeEvent and let the Event Bus discover methods to call

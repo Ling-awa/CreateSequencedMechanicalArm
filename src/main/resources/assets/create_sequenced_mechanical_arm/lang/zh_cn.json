@@ -361,5 +361,7 @@
   "create_sequenced_mechanical_arm.gui.fail.skipped": "%s（跳过）",
   "create_sequenced_mechanical_arm.gui.fail.retried": "%s（重试 %s 后放弃）",
   "create_sequenced_mechanical_arm.gui.fail.jumped": "%s（跳转 %s）",
-  "create_sequenced_mechanical_arm.gui.fail.jump_lost": "落点已失效，继续下一条"
+  "create_sequenced_mechanical_arm.gui.fail.jump_lost": "落点已失效，继续下一条",
+  "advancement.create_sequenced_mechanical_arm.self_sufficient": "自给自足",
+  "advancement.create_sequenced_mechanical_arm.self_sufficient.desc": "一条曲柄、一条臂：它摇起了自己，整张网络里再没有第二个人出力。"
 }

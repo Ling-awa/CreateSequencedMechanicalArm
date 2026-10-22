@@ -361,5 +361,7 @@
   "create_sequenced_mechanical_arm.gui.fail.skipped": "%s (skipped)",
   "create_sequenced_mechanical_arm.gui.fail.retried": "%s (gave up after %s)",
   "create_sequenced_mechanical_arm.gui.fail.jumped": "%s (jump %s)",
-  "create_sequenced_mechanical_arm.gui.fail.jump_lost": "target is gone, going to the next entry"
+  "create_sequenced_mechanical_arm.gui.fail.jump_lost": "target is gone, going to the next entry",
+  "advancement.create_sequenced_mechanical_arm.self_sufficient": "Self-Sufficient",
+  "advancement.create_sequenced_mechanical_arm.self_sufficient.desc": "One crank, one arm: it cranks itself, and nobody else in the network is doing any work."
 }

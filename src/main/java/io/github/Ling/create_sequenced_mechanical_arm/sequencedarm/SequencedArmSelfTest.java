@@ -18,7 +18,11 @@ import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.Create;
+import com.simibubi.create.api.stress.BlockStressValues;
 import com.simibubi.create.content.contraptions.StructureTransform;
+import com.simibubi.create.content.kinetics.KineticNetwork;
+import com.simibubi.create.content.kinetics.crank.HandCrankBlock;
+import com.simibubi.create.content.kinetics.crank.HandCrankBlockEntity;
 import com.simibubi.create.content.equipment.clipboard.ClipboardContent;
 import com.simibubi.create.content.equipment.clipboard.ClipboardEntry;
 import com.simibubi.create.content.equipment.clipboard.ClipboardOverrides;
@@ -245,6 +249,8 @@ public class SequencedArmSelfTest {
 		checkScriptRoundTrip(server);
 		checkOperationRecordExport(server);
 		checkProgramImportTable(server);
+		// 彩蛋「自给自足」：臂吃应力 / 曲柄被臂摇时 512 SU / 256 rpm 刚好满载 / 进度文件已加载
+		checkSelfSufficiency(server);
 
 		for (Map.Entry<String, Supplier<ArmProgram>> preset : DevPresets.all()
 			.entrySet()) {
@@ -5744,6 +5750,147 @@ public class SequencedArmSelfTest {
 	 * 而是钉那条真正的不变量：**旋转两端点之差 == 旋转那个差值**（旋转是线性的，
 	 * `R(目标) − R(臂) = R(目标 − 臂)`）。这样换任何角度/镜像都成立，也不依赖我对旋转方向的记忆。
 	 */
+	/**
+	 * 彩蛋「自给自足」的四件事：臂真的要吃应力、曲柄被臂摇时真的变成 16、数值刚好 100% 满载、
+	 * 进度文件真的被数据包加载到。
+	 *
+	 * <p>为什么这几条必须进自检：这套东西<b>失败了不报错</b> ——
+	 * 臂的应力影响没注册时 {@code BlockStressValues.getImpact} 静默返回 0（臂白转、永不过载）；
+	 * mixin 没注入时曲柄静默仍是 8（自循环根本带不起来）；进度文件没加载时只是"永远拿不到成就"。
+	 * 三种失效都只有玩家在游戏里搭半天才发现，所以这里把它们变成日志里可核对的数字。
+	 *
+	 * <p>反证（本轮做过）：去掉 {@code HandCrankCapacityMixin} ⇒「曲柄加成没生效」报红；
+	 * 删掉 {@code IMPACTS} 里的注册 ⇒ 第一条读到 0.0 报红。
+	 */
+	private static void checkSelfSufficiency(MinecraftServer server) {
+		ServerLevel level = server.overworld();
+		Block handCrank = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("create", "hand_crank"));
+		if (handCrank == Blocks.AIR) {
+			LOGGER.error("[selftest] 找不到 create:hand_crank —— 自给自足彩蛋的前提不成立");
+			return;
+		}
+		BlockState crankState = handCrank.defaultBlockState();
+
+		// ① 臂的应力消耗必须真的注册进 Create 的注册表
+		double impact = BlockStressValues.getImpact(SequencedArmRegistration.SEQUENCED_ARM.get());
+
+		// ② 曲柄容量：无标记 = 原版 8；标记 + 正在转 = 16（这一条同时证明 mixin 注入成功）
+		BlockPos crankPos = new BlockPos(30, 200, 30);
+		// canSurvive 要求背后有实体方块：垫一块石头，免得它被 neighborChanged 顺手拆掉
+		level.setBlockAndUpdate(crankPos.relative(crankState.getValue(HandCrankBlock.FACING)
+			.getOpposite()), Blocks.STONE.defaultBlockState());
+		level.setBlockAndUpdate(crankPos, crankState);
+		float vanilla = -1;
+		float boosted = -1;
+		float afterUnmark = -1;
+		boolean windowWorks;
+		if (level.getBlockEntity(crankPos) instanceof HandCrankBlockEntity crank) {
+			vanilla = crank.calculateAddedStressCapacity();
+			ArmCrankBoost.mark(level, crankPos);
+			crank.inUse = 10; // = turn() 里那个 10 tick 窗口
+			boosted = crank.calculateAddedStressCapacity();
+			windowWorks = ArmCrankBoost.isBoosted(level, crankPos);
+			ArmCrankBoost.unmark(level, crankPos);
+			afterUnmark = crank.calculateAddedStressCapacity();
+			windowWorks &= !ArmCrankBoost.isBoosted(level, crankPos);
+		} else {
+			windowWorks = false;
+		}
+
+		// ③ 判据本体：伪造一张网络账本喂给 {@link SelfSufficiency#isSelfSufficient}。
+		// 它只读 KineticNetwork 的 sources / members 两张表（都是 public 字段），不碰世界，
+		// 所以这里可以用真实方块实体 + 手写账本来验证"正例成立、三种反例都被拒"，
+		// 不必在自检里真搭一套 256 rpm 的齿轮组（那要跑几十 tick 才转起来）。
+		boolean predicateOk = false;
+		boolean predicateRejectsSecondLoad = false;
+		boolean predicateRejectsIdleCrank = false;
+		boolean predicateRejectsSlowArm = false;
+		SequencedArmBlockEntity arm = freshArm(level, new BlockPos(30, 200, 34));
+		if (arm != null && level.getBlockEntity(crankPos) instanceof HandCrankBlockEntity crankForNet) {
+			arm.setSpeed(256f);
+			arm.setNetwork(0x5A5AL);
+			KineticNetwork net = arm.getOrCreateNetwork();
+			crankForNet.inUse = 10;
+			ArmCrankBoost.mark(level, crankPos);
+			net.sources.put(crankForNet, ArmCrankBoost.ARM_CAPACITY_BASE);
+			net.members.put(crankForNet, 0f); // 曲柄自己不耗应力（上游也是 0）
+			net.members.put(arm, ArmCrankBoost.ARM_STRESS_IMPACT);
+			predicateOk = SelfSufficiency.isSelfSufficient(arm);
+
+			// 反例①：网络里多一台吃应力的负载 ⇒ 不是"只有它在吃"
+			SequencedArmBlockEntity second = freshArm(level, new BlockPos(30, 200, 38));
+			if (second != null) {
+				net.members.put(second, ArmCrankBoost.ARM_STRESS_IMPACT);
+				predicateRejectsSecondLoad = !SelfSufficiency.isSelfSufficient(arm);
+				net.members.remove(second);
+				level.removeBlock(second.getBlockPos(), false);
+			}
+			// 反例②：曲柄没在转（inUse = 0）⇒ 这一下不是被臂摇着
+			crankForNet.inUse = 0;
+			predicateRejectsIdleCrank = !SelfSufficiency.isSelfSufficient(arm);
+			crankForNet.inUse = 10;
+			// 反例③：臂转速不到 200 rpm ⇒ 还没到"刚好吃满"那一档
+			arm.setSpeed(64f);
+			predicateRejectsSlowArm = !SelfSufficiency.isSelfSufficient(arm);
+			arm.setSpeed(256f);
+
+			// 清理：账本、网络 id、转速全部还原，别把假网络留给后面的检查
+			net.sources.clear();
+			net.members.clear();
+			arm.setNetwork(null);
+			arm.setSpeed(0);
+			ArmCrankBoost.unmark(level, crankPos);
+			level.removeBlock(arm.getBlockPos(), false);
+		}
+
+		// 复原：别把测试方块留在世界里（后面的检查要一个干净的世界）
+		level.removeBlock(crankPos, false);
+
+		// ③ 数值自洽：16 × 32 rpm = 512；臂 2 × 256 rpm = 512 ⇒ 100% 满载，等号不算过载
+		float capacity = ArmCrankBoost.ARM_CAPACITY_BASE * 32f;
+		float demand = ArmCrankBoost.ARM_STRESS_IMPACT * 256f;
+		boolean exactlyFull = capacity >= demand && !(capacity < demand);
+
+		// ④ 进度文件真的被数据包加载到了
+		boolean advancementLoaded = server.getAdvancements()
+			.get(ResourceLocation.fromNamespaceAndPath(Create_sequenced_mechanical_arm.MODID,
+				SelfSufficiency.ADVANCEMENT)) != null;
+
+		// ⑤ 曲柄识别：手摇曲柄是、石头不是（加成不许溢出到别的方块）
+		boolean crankRecognized = ArmCrankBoost.isHandCrank(crankState);
+		boolean stoneRejected = !ArmCrankBoost.isHandCrank(Blocks.STONE.defaultBlockState());
+
+		LOGGER.info("[selftest] 自给自足彩蛋: 臂消耗基数={} 曲柄原版={} 曲柄加成={} 取消标记后={} 窗口={}"
+			+ " 容量@32rpm={} 需求@256rpm={} 刚好满载={} 进度已加载={} 认曲柄={} 石头拒绝={}"
+			+ " ‖ 判据: 正例={} 拒第二负载={} 拒停转曲柄={} 拒低速臂={}",
+			impact, vanilla, boosted, afterUnmark, windowWorks, capacity, demand, exactlyFull, advancementLoaded,
+			crankRecognized, stoneRejected, predicateOk, predicateRejectsSecondLoad, predicateRejectsIdleCrank,
+			predicateRejectsSlowArm);
+
+		if (Math.abs(impact - ArmCrankBoost.ARM_STRESS_IMPACT) > 1e-4)
+			LOGGER.error("[selftest] 臂的应力影响没注册上（读到 {}，应为 {}）—— 臂会白转、永不过载",
+				impact, ArmCrankBoost.ARM_STRESS_IMPACT);
+		if (Math.abs(vanilla - 8f) > 1e-4)
+			LOGGER.warn("[selftest] 手摇曲柄的原版容量基数不再是 8（读到 {}）—— 上游改了数值，档位要重新核算",
+				vanilla);
+		if (Math.abs(boosted - ArmCrankBoost.ARM_CAPACITY_BASE) > 1e-4 || Math.abs(afterUnmark - vanilla) > 1e-4)
+			LOGGER.error("[selftest] 曲柄加成没生效：加成={}（应 {}）取消后={}（应回到 {}）"
+				+ " —— mixin 没注入，自循环带不起来", boosted, ArmCrankBoost.ARM_CAPACITY_BASE, afterUnmark, vanilla);
+		if (!windowWorks)
+			LOGGER.error("[selftest] 加成窗口不工作：标记后应为 true、取消后应为 false");
+		if (!exactlyFull)
+			LOGGER.error("[selftest] 数值设计不成立：容量 {} vs 需求 {}（这两个数必须相等才是「刚刚好」）", capacity, demand);
+		if (!advancementLoaded)
+			LOGGER.error("[selftest] 进度 {}:{} 没被加载 —— 数据包路径或 JSON 有问题，这个彩蛋永远颁不出",
+				Create_sequenced_mechanical_arm.MODID, SelfSufficiency.ADVANCEMENT);
+		if (!crankRecognized || !stoneRejected)
+			LOGGER.error("[selftest] 曲柄识别有误：认曲柄={} 石头拒绝={}", crankRecognized, stoneRejected);
+		if (!predicateOk || !predicateRejectsSecondLoad || !predicateRejectsIdleCrank || !predicateRejectsSlowArm)
+			LOGGER.error("[selftest] 自给自足判据有误：正例={} 拒第二负载={} 拒停转曲柄={} 拒低速臂={}"
+				+ " —— 正例 false 会让成就永远拿不到；反例漏过会让玩家白得成就",
+				predicateOk, predicateRejectsSecondLoad, predicateRejectsIdleCrank, predicateRejectsSlowArm);
+	}
+
 	private static void checkStructureTransform() {
 		BlockPos arm = new BlockPos(10, 64, 10);
 		// 偏移带 Z 分量：镜像只翻一个轴，只取 X 分量的话"某种镜像不改变偏移"是正常现象，
