@@ -35,6 +35,7 @@ import io.github.Ling.create_sequenced_mechanical_arm.network.ArmProgramEditPack
 import io.github.Ling.create_sequenced_mechanical_arm.network.CardUiPacket;
 import io.github.Ling.create_sequenced_mechanical_arm.network.CardViewPacket;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmEntryText;
+import io.github.Ling.create_sequenced_mechanical_arm.item.OperationTableItem;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmIcons;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgram;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry;
@@ -49,7 +50,6 @@ import io.github.Ling.create_sequenced_mechanical_arm.program.ProgramRuntime;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ProgramText;
 import io.github.Ling.create_sequenced_mechanical_arm.program.script.ScriptParser;
 import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmRegistration;
-
 import io.netty.buffer.Unpooled;
 import net.createmod.catnip.animation.LerpedFloat;
 import net.createmod.catnip.animation.LerpedFloat.Chaser;
@@ -3276,7 +3276,7 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		// 预填 0,0,0 会让人以为"确认一下就生效"）。
 		String initial = "";
 		if (editingDialog == Dialog.ORIGIN) {
-			BlockPos origin = CardProgramStorage.readOrigin(menu.getCard());
+			BlockPos origin = currentCardOrigin();
 			if (origin != null)
 				initial = origin.getX() + " " + origin.getY() + " " + origin.getZ();
 		}
@@ -4275,7 +4275,8 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		// 模式固定「小于等于」（用户 2026-10-19 二次确认）—— 一律别自己 new + 改 op，
 		// 那样会得到一条个数是字段初始值 1 的「放入」（见 ArmProgramEntry.fresh）。
 		ArmProgramEntry created = ArmProgramEntry.fresh(OperationType.TAKE);
-		created.offset = newEntryOffset(CardProgramStorage.readOrigin(menu.getCard()), defaultNewEntryWorldPos());
+		BlockPos origin = currentCardOrigin();
+		created.offset = newEntryOffset(origin, defaultNewEntryWorldPos());
 		task.entries.add(index, created);
 		// 自动更正序号（用户 2026-10-20）：插入点之后的数字落点整体 +1，原来"跳到 N"仍指向同一条
 		fixJumpsAfterInsert(task, index, 1);
@@ -4344,6 +4345,37 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	}
 
 	/**
+	 * 卡上的**录制原点** —— <b>以玩家主手那张卡的实时值为准</b>，菜单里那份副本只作最后兜底。
+	 *
+	 * <p>★ 为什么必须这样（用户反馈"新条目坐标总是 0 0 0"的真正原因）：
+	 * {@code menu.getCard()} 是 Create 的 {@code HeldItemGhostItemMenu.createOnClient} 在
+	 * <b>菜单打开那一刻</b>用 {@code ItemStack.STREAM_CODEC} 反序列化出来的<b>副本</b>，
+	 * 之后没有任何代码更新过它。而原点是<b>服务端</b>写的（中键 / 界面里那颗「原点」按钮 →
+	 * {@code CardUiPacket} → {@code CardProgramStorage.writeOrigin}），回包只刷新<b>玩家背包里</b>
+	 * 那张卡 ⇒ 副本里那个键永远停在"打开菜单时"的样子。于是"进了编辑器之后才设的原点"
+	 * 在这份副本里根本不存在：新条目一律按"没设原点"处理 ⇒ {@code 0,0,0}，而且整场编辑不会自愈。
+	 * 玩家主手那张卡是<b>实时同步</b>的（服务端改完 → 容器槽广播 → 客户端这份 ItemStack 更新）。
+	 *
+	 * <p>⚠️ 主手是操作表时<b>只信主手那份</b>，即使它没有原点也不回退到菜单副本 ——
+	 * 反方向同样会错：玩家在编辑器里<b>清掉</b>原点后，旧副本还带着它，回退等于"清完又被复活"。
+	 */
+	private BlockPos currentCardOrigin() {
+		net.minecraft.client.player.LocalPlayer player = minecraft == null ? null : minecraft.player;
+		boolean heldIsCard = player != null && OperationTableItem.isTable(player.getMainHandItem());
+		return preferLiveOrigin(heldIsCard,
+			heldIsCard ? CardProgramStorage.readOrigin(player.getMainHandItem()) : null,
+			CardProgramStorage.readOrigin(menu.getCard()));
+	}
+
+	/**
+	 * 原点取值规则（纯函数，自检直接喂反例）：主手拿着卡 ⇒ 只信主手那份（{@code null} = 没设）；
+	 * 主手不是卡（自检环境 / 卡被挪走）⇒ 退回菜单副本。
+	 */
+	private static BlockPos preferLiveOrigin(boolean heldIsCard, @Nullable BlockPos live, @Nullable BlockPos menu) {
+		return heldIsCard ? live : menu;
+	}
+
+	/**
 	 * 手上那张卡的**录制原点**；没设过 ⇒ {@link BlockPos#ZERO}（裸偏移的参考点）。
 	 *
 	 * <p>为什么不缓存一份字段：原点住在**卡**上（用户第四十轮），而这张卡是服务端权威写的
@@ -4352,7 +4384,7 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	 * （{@link #program} 那种每帧编译才是不能接受的）。
 	 */
 	private BlockPos cardOriginOrZero() {
-		BlockPos origin = CardProgramStorage.readOrigin(menu.getCard());
+		BlockPos origin = currentCardOrigin();
 		return origin == null ? BlockPos.ZERO : origin;
 	}
 
@@ -4373,7 +4405,7 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	 * 带 {@code \n} 的整段在装得下屏幕时不会被断行，{@code \n} 会画成缺字方框（用户实测过）。
 	 */
 	private List<Component> worldCoordLines(BlockPos offset) {
-		BlockPos origin = CardProgramStorage.readOrigin(menu.getCard());
+		BlockPos origin = currentCardOrigin();
 		if (origin == null)
 			return List.of();
 		BlockPos world = origin.offset(offset);
@@ -4759,6 +4791,17 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		if (!withOrigin.equals(expected))
 			return "设了原点时自动填入的偏移不是「看向的方块 − 原点」（期望 " + expected.toShortString() + "，实际 "
 				+ withOrigin.toShortString() + "）—— 那个好用的自动填入不能丢";
+		// ★ 原点**从哪一份卡上读**（用户反馈"新条目坐标总是 0 0 0"的真正原因）：
+		//   菜单里那张卡是打开时的副本，服务端之后写的原点进不去 ⇒ 主手是卡时必须只信主手那份。
+		BlockPos menuStale = new BlockPos(7, 7, 7);
+		if (preferLiveOrigin(true, null, menuStale) != null)
+			return "主手那张卡没有原点，却回退到了菜单副本里的旧原点 —— "
+				+ "玩家在编辑器里清掉原点后会被这个旧副本复活";
+		if (!origin.equals(preferLiveOrigin(true, origin, menuStale)))
+			return "主手是卡时没有优先用主手那份原点（用的是菜单副本" + menuStale.toShortString() + "）"
+				+ " —— 编辑器打开之后才设的原点会被当成没设，新条目恒为 0,0,0（用户报的就是这条）";
+		if (!menuStale.equals(preferLiveOrigin(false, origin, menuStale)))
+			return "主手不是卡（自检环境 / 卡被挪走）时没有退回菜单副本";
 		return null;
 	}
 
