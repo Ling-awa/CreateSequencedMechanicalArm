@@ -13,7 +13,7 @@ import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 
 /**
@@ -74,11 +74,24 @@ public final class SelfSufficiency {
 	/** 每 20 tick 至多颁发一次（{@code award} 本身幂等，这里只是省掉每 tick 的玩家搜索）。 */
 	private static final int AWARD_INTERVAL = 20;
 
-	/** 上一次尝试颁发的游戏时间（全局一份：同一时刻只可能有一条臂在成立）。 */
-	private static long lastAwardTick = Long.MIN_VALUE;
+	/**
+	 * 节流初值：{@code -AWARD_INTERVAL} = "开局就可以颁"。
+	 *
+	 * <p>⚠️ <b>绝不能</b>用 {@code Long.MIN_VALUE}：判据是 {@code gameTime - lastAwardTick >= AWARD_INTERVAL}，
+	 * 而"一个正的 gameTime 减去 {@code Long.MIN_VALUE}"会<b>溢出成负数</b> ⇒ 永远小于 20 ⇒ 一次都不颁发，
+	 * 连 {@code lastAwardTick} 都不会被更新（它只在通过判据之后才写）。
+	 * 用户实测"/sma info 显示这一 tick 成立，却拿不到成就"就是这一条。
+	 * 单独抽成常量是为了让自检能直接断言它（{@code SequencedArmSelfTest.checkSelfSufficiency}）。
+	 */
+	static final long THROTTLE_INITIAL = -AWARD_INTERVAL;
+
+	private static long lastAwardTick = THROTTLE_INITIAL;
 
 	/** 只在第一次找不到进度时留一行日志，别把日志刷满。 */
 	private static boolean missingAdvancementLogged;
+
+	/** 上一次"条件成立但附近没人"的日志时间（每 20 秒至多一行）。 */
+	private static long lastNoPlayerLogTick = -AWARD_INTERVAL * 20;
 
 	private SelfSufficiency() {
 	}
@@ -100,10 +113,22 @@ public final class SelfSufficiency {
 			return;
 		if (explain(arm) != null)
 			return;
-		if (level.getGameTime() - lastAwardTick < AWARD_INTERVAL)
+		if (!awardWindowOpen(level.getGameTime(), lastAwardTick))
 			return;
 		lastAwardTick = level.getGameTime();
 		award(level, arm);
+	}
+
+	/**
+	 * 颁发的节流判据：离上一次尝试是否已经过去 {@link #AWARD_INTERVAL} tick。
+	 *
+	 * <p>为什么把 {@code last} 做成参数：这条式子踩过一个<b>静默</b>的坑 —— 初值写成
+	 * {@code Long.MIN_VALUE} 时，{@code gameTime - Long.MIN_VALUE} 会<b>溢出成负数</b>，
+	 * 于是"永远还没到下一次"，一次都不颁发（用户实测"显示成立却拿不到成就"）。
+	 * 抽成纯函数，自检就能直接喂 {@code Long.MIN_VALUE} 反证它。
+	 */
+	static boolean awardWindowOpen(long gameTime, long last) {
+		return gameTime - last >= AWARD_INTERVAL;
 	}
 
 	/** 判据是否成立。 */
@@ -175,11 +200,35 @@ public final class SelfSufficiency {
 					Create_sequenced_mechanical_arm.MODID, ADVANCEMENT);
 			}
 			return;
-		}		var pos = arm.getBlockPos();
-		Player nearest = level.getNearestPlayer(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, AWARD_RADIUS, false);
-		if (!(nearest instanceof ServerPlayer player))
-			return; // 没人在旁边看：不颁发，等下一次（条件还在的话 1 秒后再查）
-		player.getAdvancements()
+		}
+		var pos = arm.getBlockPos();
+		// 自己挑最近的玩家，而不是 getNearestPlayer(..., creativePlayers)：
+		// 那个布尔的名字与语义是反的（EntityGetter:107-109：false ⇒ NO_SPECTATORS，即**包含**创造玩家）。
+		// 创造模式恰好是搭这套装置最常用的模式，用一个直观的过滤条件，不去赌它的命名。
+		Vec3 center = Vec3.atCenterOf(pos);
+		ServerPlayer nearest = null;
+		double best = AWARD_RADIUS * AWARD_RADIUS;
+		for (ServerPlayer candidate : level.players()) {
+			if (candidate.isSpectator())
+				continue;
+			double distance = candidate.distanceToSqr(center);
+			if (distance <= best) {
+				best = distance;
+				nearest = candidate;
+			}
+		}
+		if (nearest == null) {
+			// 条件成立但没人在旁边：留一行日志，别让"差一个观众"看起来像"判据不对"
+			if (level.getGameTime() - lastNoPlayerLogTick >= AWARD_INTERVAL * 20) {
+				lastNoPlayerLogTick = level.getGameTime();
+				LOGGER.info("[selfsufficient] 臂 {} 已满足条件，但 {} 格内没有玩家，等有人靠近再颁",
+					pos.toShortString(), (int) AWARD_RADIUS);
+			}
+			return;
+		}
+		nearest.getAdvancements()
 			.award(holder, CRITERION);
+		LOGGER.info("[selfsufficient] 已把「自给自足」颁给 {}（臂 {}）", nearest.getGameProfile()
+			.getName(), pos.toShortString());
 	}
 }

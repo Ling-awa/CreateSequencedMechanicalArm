@@ -5952,16 +5952,26 @@ public class SequencedArmSelfTest {
 			.get(ResourceLocation.fromNamespaceAndPath(Create_sequenced_mechanical_arm.MODID,
 				SelfSufficiency.ADVANCEMENT)) != null;
 
+		// ④' 颁发节流：这一条曾经把成就<b>静默吞掉</b> —— 初值用 Long.MIN_VALUE 会让
+		//     gameTime - lastAwardTick 溢出成负数，"窗口永远没开"，一次都不颁发。
+		//     正例按真实初值（-AWARD_INTERVAL）走，反例直接喂 Long.MIN_VALUE。
+		boolean windowOpensAtStart = SelfSufficiency.awardWindowOpen(0, SelfSufficiency.THROTTLE_INITIAL)
+			&& SelfSufficiency.awardWindowOpen(20, 0);
+		boolean windowClosedRightAfter = !SelfSufficiency.awardWindowOpen(19, 0);
+		boolean overflowCaught = !SelfSufficiency.awardWindowOpen(20000, Long.MIN_VALUE);
+
 		// ⑤ 曲柄识别：手摇曲柄是、石头不是（加成不许溢出到别的方块）
 		boolean crankRecognized = ArmCrankBoost.isHandCrank(crankState);
 		boolean stoneRejected = !ArmCrankBoost.isHandCrank(Blocks.STONE.defaultBlockState());
 
 		LOGGER.info("[selftest] 自给自足彩蛋: 臂消耗基数={} 曲柄原版={} 曲柄加成={} 取消标记后={} 窗口={}"
 			+ " 容量@32rpm={} 需求@256rpm={} 刚好满载={} 进度已加载={} 认曲柄={} 石头拒绝={}"
-			+ " ‖ 判据: 正例={} 拒第二负载={} 拒停转曲柄={} 拒低速臂={} 拒第二个动力源={}",
+			+ " ‖ 判据: 正例={} 拒第二负载={} 拒停转曲柄={} 拒低速臂={} 拒第二个动力源={}"
+			+ " ‖ 颁发节流: 开局就开={} 刚颁完关={} 溢出被挡={}",
 			impact, vanilla, boosted, afterUnmark, windowWorks, capacity, demand, exactlyFull, advancementLoaded,
 			crankRecognized, stoneRejected, predicateOk, predicateRejectsSecondLoad, predicateRejectsIdleCrank,
-			predicateRejectsSlowArm, predicateRejectsForeignSource);
+			predicateRejectsSlowArm, predicateRejectsForeignSource, windowOpensAtStart, windowClosedRightAfter,
+			overflowCaught);
 
 		if (Math.abs(impact - ArmCrankBoost.ARM_STRESS_IMPACT) > 1e-4)
 			LOGGER.error("[selftest] 臂的应力影响没注册上（读到 {}，应为 {}）—— 臂会白转、永不过载",
@@ -5987,6 +5997,10 @@ public class SequencedArmSelfTest {
 				+ " —— 正例 false 会让成就永远拿不到；反例漏过会让玩家白得成就",
 				predicateOk, predicateRejectsSecondLoad, predicateRejectsIdleCrank, predicateRejectsSlowArm,
 				predicateRejectsForeignSource);
+		if (!windowOpensAtStart || !windowClosedRightAfter || !overflowCaught)
+			LOGGER.error("[selftest] 颁发节流不对：开局就开={} 刚颁完关={} 溢出被挡={}"
+				+ " —— 窗口不开 ⇒ 判据成立也永远不颁发（成就被静默吞掉）", windowOpensAtStart, windowClosedRightAfter,
+				overflowCaught);
 	}
 
 	private static void checkStructureTransform() {
