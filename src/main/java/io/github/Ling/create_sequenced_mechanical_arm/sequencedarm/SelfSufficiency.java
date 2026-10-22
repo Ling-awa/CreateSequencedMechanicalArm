@@ -2,19 +2,11 @@ package io.github.Ling.create_sequenced_mechanical_arm.sequencedarm;
 
 import java.util.Map;
 
-import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.kinetics.KineticNetwork;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.crank.HandCrankBlockEntity;
 
-import io.github.Ling.create_sequenced_mechanical_arm.Create_sequenced_mechanical_arm;
-
-import net.minecraft.advancements.AdvancementHolder;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.phys.Vec3;
-import org.slf4j.Logger;
 
 /**
  * 彩蛋「自给自足」：<b>一条曲柄 + 一条臂，臂摇曲柄、曲柄带臂</b>。
@@ -51,13 +43,8 @@ import org.slf4j.Logger;
  */
 public final class SelfSufficiency {
 
-	private static final Logger LOGGER = LogUtils.getLogger();
-
 	/** 成就 id（{@code data/create_sequenced_mechanical_arm/advancement/self_sufficient.json}）。 */
-	public static final String ADVANCEMENT = "self_sufficient";
-
-	/** 成就判据名，必须与 JSON 里那个 criterion 的键一致。 */
-	private static final String CRITERION = "self_sufficient";
+	public static final String ADVANCEMENT = ArmAdvancements.SELF_SUFFICIENT;
 
 	/**
 	 * 触发所需的最低转速（rpm）。
@@ -86,12 +73,6 @@ public final class SelfSufficiency {
 	static final long THROTTLE_INITIAL = -AWARD_INTERVAL;
 
 	private static long lastAwardTick = THROTTLE_INITIAL;
-
-	/** 只在第一次找不到进度时留一行日志，别把日志刷满。 */
-	private static boolean missingAdvancementLogged;
-
-	/** 上一次"条件成立但附近没人"的日志时间（每 20 秒至多一行）。 */
-	private static long lastNoPlayerLogTick = -AWARD_INTERVAL * 20;
 
 	private SelfSufficiency() {
 	}
@@ -188,47 +169,13 @@ public final class SelfSufficiency {
 		return null;
 	}
 
-	/** 颁给触发瞬间 {@link #AWARD_RADIUS} 格内最近的玩家（用户选的方案）。 */
+	/**
+	 * 颁给触发瞬间 {@link #AWARD_RADIUS} 格内最近的玩家（用户选的方案）。
+	 *
+	 * <p>具体的"找谁、找不到怎么记日志、进度没加载怎么办"都在 {@link ArmAdvancements#awardNear} ——
+	 * 三条进度共用同一套颁发逻辑，免得"哪一条漏了日志/漏了创造模式判断"这种不对称 bug。
+	 */
 	private static void award(ServerLevel level, SequencedArmBlockEntity arm) {
-		AdvancementHolder holder = level.getServer()
-			.getAdvancements()
-			.get(ResourceLocation.fromNamespaceAndPath(Create_sequenced_mechanical_arm.MODID, ADVANCEMENT));
-		if (holder == null) {
-			if (!missingAdvancementLogged) {
-				missingAdvancementLogged = true;
-				LOGGER.error("[selfsufficient] 找不到进度 {}/{} —— 数据包没加载到，这个彩蛋不会颁发",
-					Create_sequenced_mechanical_arm.MODID, ADVANCEMENT);
-			}
-			return;
-		}
-		var pos = arm.getBlockPos();
-		// 自己挑最近的玩家，而不是 getNearestPlayer(..., creativePlayers)：
-		// 那个布尔的名字与语义是反的（EntityGetter:107-109：false ⇒ NO_SPECTATORS，即**包含**创造玩家）。
-		// 创造模式恰好是搭这套装置最常用的模式，用一个直观的过滤条件，不去赌它的命名。
-		Vec3 center = Vec3.atCenterOf(pos);
-		ServerPlayer nearest = null;
-		double best = AWARD_RADIUS * AWARD_RADIUS;
-		for (ServerPlayer candidate : level.players()) {
-			if (candidate.isSpectator())
-				continue;
-			double distance = candidate.distanceToSqr(center);
-			if (distance <= best) {
-				best = distance;
-				nearest = candidate;
-			}
-		}
-		if (nearest == null) {
-			// 条件成立但没人在旁边：留一行日志，别让"差一个观众"看起来像"判据不对"
-			if (level.getGameTime() - lastNoPlayerLogTick >= AWARD_INTERVAL * 20) {
-				lastNoPlayerLogTick = level.getGameTime();
-				LOGGER.info("[selfsufficient] 臂 {} 已满足条件，但 {} 格内没有玩家，等有人靠近再颁",
-					pos.toShortString(), (int) AWARD_RADIUS);
-			}
-			return;
-		}
-		nearest.getAdvancements()
-			.award(holder, CRITERION);
-		LOGGER.info("[selfsufficient] 已把「自给自足」颁给 {}（臂 {}）", nearest.getGameProfile()
-			.getName(), pos.toShortString());
+		ArmAdvancements.awardNear(level, arm.getBlockPos(), ADVANCEMENT);
 	}
 }

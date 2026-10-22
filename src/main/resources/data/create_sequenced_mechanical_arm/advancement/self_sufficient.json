@@ -1,4 +1,5 @@
 {
+  "parent": "create_sequenced_mechanical_arm:program_hand",
   "criteria": {
     "self_sufficient": {
       "trigger": "minecraft:impossible"

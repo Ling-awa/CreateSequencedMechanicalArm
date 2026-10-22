@@ -5952,6 +5952,10 @@ public class SequencedArmSelfTest {
 			.get(ResourceLocation.fromNamespaceAndPath(Create_sequenced_mechanical_arm.MODID,
 				SelfSufficiency.ADVANCEMENT)) != null;
 
+		// ④'' 整棵进度树（用户设计的形状）：三张都在、父节点 create:mechanical_arm 也在。
+		//       parent 写错不会报错，只会让子树静默不上树 —— 所以在日志里钉死。
+		String tree = ArmAdvancements.selfCheck(server);
+
 		// ④' 颁发节流：这一条曾经把成就<b>静默吞掉</b> —— 初值用 Long.MIN_VALUE 会让
 		//     gameTime - lastAwardTick 溢出成负数，"窗口永远没开"，一次都不颁发。
 		//     正例按真实初值（-AWARD_INTERVAL）走，反例直接喂 Long.MIN_VALUE。
@@ -5973,6 +5977,9 @@ public class SequencedArmSelfTest {
 			predicateRejectsSlowArm, predicateRejectsForeignSource, windowOpensAtStart, windowClosedRightAfter,
 			overflowCaught);
 
+		LOGGER.info("[selftest] 成就树: {}", tree);
+		if (!tree.startsWith("OK"))
+			LOGGER.error("[selftest] 成就树有问题：{} —— 子树会静默不上树（玩家在进度界面里看不到）", tree);
 		if (Math.abs(impact - ArmCrankBoost.ARM_STRESS_IMPACT) > 1e-4)
 			LOGGER.error("[selftest] 臂的应力影响没注册上（读到 {}，应为 {}）—— 臂会白转、永不过载",
 				impact, ArmCrankBoost.ARM_STRESS_IMPACT);

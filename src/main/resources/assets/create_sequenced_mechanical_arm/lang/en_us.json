@@ -363,5 +363,9 @@
   "create_sequenced_mechanical_arm.gui.fail.jumped": "%s (jump %s)",
   "create_sequenced_mechanical_arm.gui.fail.jump_lost": "target is gone, going to the next entry",
   "advancement.create_sequenced_mechanical_arm.self_sufficient": "Self-Sufficient",
-  "advancement.create_sequenced_mechanical_arm.self_sufficient.desc": "One crank, one arm: it cranks itself, and nobody else in the network is doing any work."
+  "advancement.create_sequenced_mechanical_arm.self_sufficient.desc": "One crank, one arm: it cranks itself, and nobody else in the network is doing any work.",
+  "advancement.create_sequenced_mechanical_arm.program_hand": "Programmable Hand",
+  "advancement.create_sequenced_mechanical_arm.program_hand.desc": "Get a programmable mechanical arm: from now on it works in the order you wrote down.",
+  "advancement.create_sequenced_mechanical_arm.well_thought": "Well Thought Out",
+  "advancement.create_sequenced_mechanical_arm.well_thought.desc": "Load more than 32 operations into a single arm."
 }

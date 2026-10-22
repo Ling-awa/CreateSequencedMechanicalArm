@@ -1,0 +1,29 @@
+{
+  "parent": "create:mechanical_arm",
+  "criteria": {
+    "program_hand": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "program_hand"
+    ]
+  ],
+  "display": {
+    "title": {
+      "translate": "advancement.create_sequenced_mechanical_arm.program_hand"
+    },
+    "description": {
+      "translate": "advancement.create_sequenced_mechanical_arm.program_hand.desc",
+      "color": "#DBA213"
+    },
+    "icon": {
+      "count": 1,
+      "id": "create_sequenced_mechanical_arm:sequenced_arm"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true
+  }
+}

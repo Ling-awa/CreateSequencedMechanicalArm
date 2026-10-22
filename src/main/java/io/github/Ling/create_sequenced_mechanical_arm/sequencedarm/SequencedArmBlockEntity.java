@@ -1319,8 +1319,10 @@ public class SequencedArmBlockEntity extends KineticBlockEntity implements Trans
 		if (tickSignalActive())
 			sendData();
 		// 彩蛋「自给自足」：自己摇自己、且整张网络只有这一条臂在吃应力 ⇒ 颁发隐藏进度。
-		// 内部按 20 tick 节流、并按方块坐标错相位（见 {@link SelfSufficiency#tick}）。
+		// 内部每 tick 判、颁发最多每 20 tick 一次（见 {@link SelfSufficiency#tick}）。
 		SelfSufficiency.tick(this);
+		// 「深思熟虑」：臂里灌进了 32 条以上的操作（内部 20 tick 节流）
+		ArmAdvancements.tickArm(this);
 	}
 
 	/**

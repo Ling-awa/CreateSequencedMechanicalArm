@@ -363,5 +363,9 @@
   "create_sequenced_mechanical_arm.gui.fail.jumped": "%s（跳转 %s）",
   "create_sequenced_mechanical_arm.gui.fail.jump_lost": "落点已失效，继续下一条",
   "advancement.create_sequenced_mechanical_arm.self_sufficient": "自给自足",
-  "advancement.create_sequenced_mechanical_arm.self_sufficient.desc": "一条曲柄、一条臂：它摇起了自己，整张网络里再没有第二个人出力。"
+  "advancement.create_sequenced_mechanical_arm.self_sufficient.desc": "一条曲柄、一条臂：它摇起了自己，整张网络里再没有第二个人出力。",
+  "advancement.create_sequenced_mechanical_arm.program_hand": "可编程的手",
+  "advancement.create_sequenced_mechanical_arm.program_hand.desc": "拿到一条可编程动力臂 —— 从此它按你写下的顺序干活。",
+  "advancement.create_sequenced_mechanical_arm.well_thought": "深思熟虑",
+  "advancement.create_sequenced_mechanical_arm.well_thought.desc": "往一条臂里灌进 32 条以上的操作。"
 }
