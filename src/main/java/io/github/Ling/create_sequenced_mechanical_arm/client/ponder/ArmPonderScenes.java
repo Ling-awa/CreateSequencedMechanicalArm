@@ -50,7 +50,7 @@ public class ArmPonderScenes {
 	 * 多一条少一条都不会报错、只会安静地错位。本类的写法保证「一次 {@link #say} = 一个键」，
 	 * 所以这个数就是 {@code say(...)} 的调用次数，自检拿它盯两头（前 N 条必须在，第 N+1 条必须不在）。
 	 */
-	public static final int TEXT_COUNT = 18;
+	public static final int TEXT_COUNT = 20;
 
 	// ——— 摆法（与 docs/ponder.md 的图一致）———
 	public static final int PLATE_SIZE = 5;
@@ -249,6 +249,17 @@ public class ArmPonderScenes {
 		say(scene, 80, 95, "Switch to deposit and do the same on the output depot", dropFace, PonderPalette.OUTPUT,
 			true);
 
+		// —— 录完就导入：用表右键臂（卡不被消耗，一张表能给多条臂）——
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 50)
+			.rightClick()
+			.withItem(card);
+		scene.idle(7);
+		scene.overlay()
+			.showOutline(PonderPalette.GREEN, new Object(), armSel, 70);
+		say(scene, 85, 95, "Right-click the arm with the table to import these operations - the table itself is not consumed",
+			armFace, PonderPalette.GREEN, true);
+
 		// —— 4. 铜锭走一趟：取出 -> 存臂上 -> 放入 -> 收回 ——
 		scene.world()
 			.createItemOnBeltLike(pickup, Direction.SOUTH, copper);
@@ -297,6 +308,24 @@ public class ArmPonderScenes {
 		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = iron.copy()));
 		scene.idle(10);
 		say(scene, 90, 100, "It keeps looping through that one task, over and over", armFace, PonderPalette.WHITE, true);
+
+		// —— 6. 空手右键臂：把它手里那件拿出来 ——
+		// 真机语义（SequencedArmBlock:287-296 + giveToPlayer:313-322）：空手右键 = 臂手那件**进玩家手里**
+		// （主手空就落主手，否则进背包，背包满才按原版掉在脚下）。思索里没有"玩家"，所以用一件
+		// 掉落在臂前方的物品实体来演"它手里那件离开了爪子"，去处由下面这条文案说清楚。
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 45)
+			.rightClick(); // 不挂物品 = 空手
+		scene.idle(7);
+		scene.world()
+			.createItemEntity(util.vector()
+				.centerOf(arm)
+				.add(0, 0.9, -0.6), new Vec3(0, 0.15, 0), iron.copy());
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = ItemStack.EMPTY));
+		scene.idle(10);
+		say(scene, 90, 100,
+			"Empty-handed, a right-click takes what the arm holds (into your hand or bag); with something in hand it swaps the two",
+			armFace, PonderPalette.GREEN, true);
 	}
 
 	/**

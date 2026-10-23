@@ -388,8 +388,10 @@
   "create_sequenced_mechanical_arm.ponder.arm_basic.text_12": "黄框画的是这条相对坐标在世界里落到的真实位置",
   "create_sequenced_mechanical_arm.ponder.arm_basic.text_13": "红框表示这一条够不到：它离原点太远，超出了臂的范围",
   "create_sequenced_mechanical_arm.ponder.arm_basic.text_14": "换成「放入」，在输出台上照做一遍",
-  "create_sequenced_mechanical_arm.ponder.arm_basic.text_15": "输入台上出现铜锭，臂就伸过去拿",
-  "create_sequenced_mechanical_arm.ponder.arm_basic.text_16": "取到的东西先存在臂里，直到它放出去",
-  "create_sequenced_mechanical_arm.ponder.arm_basic.text_17": "再伸到输出台放下 —— 这就是你刚录的那条「放入」",
-  "create_sequenced_mechanical_arm.ponder.arm_basic.text_18": "它会一直循环执行这一个任务"
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_15": "用表右键臂就能把这份操作导进去 —— 表不会被消耗",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_16": "输入台上出现铜锭，臂就伸过去拿",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_17": "取到的东西先存在臂里，直到它放出去",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_18": "再伸到输出台放下 —— 这就是你刚录的那条「放入」",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_19": "它会一直循环执行这一个任务",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_20": "空手右键拿走臂手里那件（进主手或背包）；手上拿着东西右键，就是两边交换"
 }

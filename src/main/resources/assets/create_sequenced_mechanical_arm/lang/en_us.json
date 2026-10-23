@@ -388,8 +388,10 @@
   "create_sequenced_mechanical_arm.ponder.arm_basic.text_12": "The yellow box shows where that relative coordinate actually lands in the world",
   "create_sequenced_mechanical_arm.ponder.arm_basic.text_13": "A red box means the entry is out of reach: too far from the origin for the arm",
   "create_sequenced_mechanical_arm.ponder.arm_basic.text_14": "Switch to deposit and do the same on the output depot",
-  "create_sequenced_mechanical_arm.ponder.arm_basic.text_15": "Once a copper ingot shows up on the input depot, the arm reaches for it",
-  "create_sequenced_mechanical_arm.ponder.arm_basic.text_16": "Whatever it picks up is kept inside the arm until it deposits it",
-  "create_sequenced_mechanical_arm.ponder.arm_basic.text_17": "Then it reaches to the output depot and lets go - that is the deposit entry you just recorded",
-  "create_sequenced_mechanical_arm.ponder.arm_basic.text_18": "It keeps looping through that one task, over and over"
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_15": "Right-click the arm with the table to import these operations - the table itself is not consumed",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_16": "Once a copper ingot shows up on the input depot, the arm reaches for it",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_17": "Whatever it picks up is kept inside the arm until it deposits it",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_18": "Then it reaches to the output depot and lets go - that is the deposit entry you just recorded",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_19": "It keeps looping through that one task, over and over",
+  "create_sequenced_mechanical_arm.ponder.arm_basic.text_20": "Empty-handed, a right-click takes what the arm holds (into your hand or bag); with something in hand it swaps the two"
 }
