@@ -1,14 +1,16 @@
-# 思索（Ponder）场景：怎么来的、怎么换
+# 思索（Ponder）场景：怎么来的、怎么改
 
-本文件是给**作者**看的：一个思索场景由哪几件东西组成、结构 `.nbt` 怎么导、**动力源怎么摆**、
-导出后我要改哪几个数。代码在 `client/ponder/`：
+本文件是给**作者**看的。代码在 `client/ponder/`：
 
 | 文件 | 干什么 |
 |---|---|
 | `ArmPonderPlugin.java` | 把场景挂到「可编程动力臂」物品上（客户端 setup 注册，`SequencedArmClient.clientSetup`） |
-| `ArmPonderScenes.java` | 脚本本体：时间线 + 文案 + 摆法常量（臂 / 两只置物台 / 齿轮 / 马达） |
+| `ArmPonderScenes.java` | 脚本本体：时间线 + 文案 + 摆法常量（臂 / 两只置物台 / 齿轮 / 马达 / 演示"太远"的那只台子） |
+| `PonderGestures.java` | 操作框里的「中键」图标（Ponder 自带只有左键 / 右键 / 滚轮） |
 | `ArmSwingInstruction.java` | 逐 tick 把姿态灌进臂（思索里方块实体不 tick，不写这条臂就是一坨死铁） |
 | `ArmPonderSelfCheck.java` | 自检：注册 / 脚本能编译 / 文案键齐 / 结构 nbt 在位 |
+
+当前只有一个场景：`arm_basic`（「可编程动力臂的基本用法」），18 条文案。
 
 ---
 
@@ -16,132 +18,114 @@
 
 场景世界是一份**假世界**（`PonderLevel`），由 `assets/<modid>/ponder/<名>.nbt` 放出来：
 
-- 不跑方块 tick、不跑流体 tick（`SchematicLevel.java:158-165` 两个 `BlackholeTickAccess`）；
+- 不跑方块 tick、不跑流体 tick（`SchematicLevel.java:158-165`）；
 - **方块实体从不 tick**：`PonderScene.tick()` 只推进描边、`world.tick()`（粒子 + 实体）、相机、元素、指令表
   （`PonderScene.java:299-326`）；全库没有一处 `tickBlockEntities`；
-- 没有玩家、没有服务端、**我们的程序解释器不跑**、没有应力计算、没有成就、没有掉落物物理。
+- 没有玩家、没有服务端、**我们的程序解释器不跑**、没有应力计算、没有成就。
 
-所以场景里每一帧变化都必须是**写出来的指令**：齿轮转是拿渲染时钟乘 NBT 里的 `Speed` 算的，
-皮带上的物品是 `BeltItemElement` 被摆的位，臂的走位是本模组 `ArmSwingInstruction` 每 tick 推出来的。
-它教"摆法 + 会看到什么"很行，**不能替代游戏内验证**。
+所以场景里每一帧都是写出来的：齿轮转是拿渲染时钟乘 NBT 里的 `Speed` 算的；臂的走位是本模组
+`ArmSwingInstruction` 每 tick 推的（用的是真机那个纯函数 `poseAt`，所以和进游戏后一致）。
+它教"怎么摆、会看到什么"很行，**不能替代游戏内验证**。
 
-## 二、四件套
+## 二、操作框（`showControls`）能显示什么
 
-| 件 | 位置 |
-|---|---|
-| 结构 | `src/main/resources/assets/create_sequenced_mechanical_arm/ponder/arm_transfer.nbt`（gzip 的 `StructureTemplate`） |
-| 注册 | `ArmPonderPlugin.registerScenes` → 场景 id `arm_transfer` |
-| 脚本 | `ArmPonderScenes.transfer` |
-| 文案 | `assets/create_sequenced_mechanical_arm/lang/*.json`：`create_sequenced_mechanical_arm.ponder.arm_transfer.header` + `text_1 … text_13` |
+就是截图里那个黑底小框。它的实现是 `InputWindowElement`，能力**很有限**：
 
-三条硬约定：
+| 想显示 | 能不能 | 依据 |
+|---|---|---|
+| 一件物品 | ✅ | `withItem(stack)`。注意是**覆盖**不是追加（`:47-50`）⇒ 一个框只显示**一件**物品；要显示两件就叠两个框 |
+| 左键 / 右键 / 滚轮图标 | ✅ | `leftClick()` / `rightClick()` / `scroll()`（`:52-68`） |
+| 任意自定义图标 | ✅ | `showing(ScreenElement)`（`:71-75`）—— 本模组就用它画了「中键」（`PonderGestures`） |
+| 「潜行 / CTRL」字样 | ✅ | `whileSneaking()` / `whileCTRL()`（`:77-86`），只有这两个内置词 |
+| **任意文字** | ❌ | 文字只能来自那两个共享键；`withItem` 之外没有别的插槽 |
 
-1. **场景 id 三处一致**：`arm_transfer` 同时是 nbt 文件名、`PonderPlugin` 里注册的名字、
-   `scene.title(...)` 的第一个参数（它决定文案键的中段）。
-2. **`text_N` 的编号 = `showText().text()` 的调用顺序**，多一条少一条都不报错、只会安静错位。
-   改动脚本文案条数后必须同步 `ArmPonderScenes.TEXT_COUNT` —— 自检盯着两头（前 N 条必须在，第 N+1 条必须不在）。
-3. 场景坐标 = 导出后 nbt 的**归一化坐标**，`y = 0` 是底板那一层。
+所以要写「这是在录入输入操作」这类说明，做法是**叠一个文本框**：`showText(...).text(...)` 与操作框同时出现，
+`independent(y)` 可以把文本框固定到某一行。本场景就是这么做的（见 `ArmPonderScenes.say(...)`）。
 
-## 三、动力源怎么摆（最容易被问错的一条）
+## 三、手势与框的颜色（不是编的，都在实现里）
 
-**结论：臂不吃传动轴，只能被"紧贴它旁边的齿轮"带动。**
+| 手势（手持操作表） | 结果 | 出处 |
+|---|---|---|
+| 潜行 + 右键 | 切换 录入 / 编辑 模式 | `OperationTableHandler:394-398` |
+| 编辑模式 + 右键方块 | 打开编辑器 | `:399-404` |
+| 录入模式 + 右键方块 | 加一条（当前操作） | `:405-414` |
+| **中键（选取方块）** | **把卡上的录制原点设到指向的位置** | `:347-357` |
+| 录入模式 + 左键 | 撤销指向该位置的条目 | `:359-377` |
+| Alt + 滚轮 | 录入模式切操作 / 编辑模式切任务 | `:476-482` |
+| 副手剪贴板有字 + 潜行右键 | 按序写备注 | `:388-393` |
 
-- 臂的转轴是**竖直**的（`SequencedArmBlock.getRotationAxis` = `Axis.Y`，`SequencedArmBlock:103-105`）；
-- `KineticBlock.hasShaftTowards` 默认返回 false（Create 6.0.10 `KineticBlock:51-53`），
-  我们和 Create 原版 `ArmBlock` 一样**不接轴**，只实现 `ICogWheel` —— 靠相邻齿轮取力
-  （自家类注释 `SequencedArmBlock:58-60` 当初就是照这条写的）。
+| 框 | 含义 | 颜色出处 |
+|---|---|---|
+| **蓝框** | 原点（中键点的那一格） | `OperationTableHandler:264-269`，`0x7FCDE0` = Create 输入端蓝 |
+| **黄框** | 这一条够得到（方块与空气同色） | `:294-300`，金 = Create 输出端 |
+| **红框** | 这一条**超出臂的活动范围**（判据 `ProgramRuntime.offsetInArmRange`，默认 5 格） | 同上 |
 
-所以摆法是三段：
-
-```
-马达（竖直轴）
-  │        ← 必须在齿轮的「同轴」方向：正上方或正下方
-齿轮（竖直轴）
-  │        ← 与臂水平相邻（同一高度、隔一格）
-可编程动力臂（竖直轴）
-```
-
-不能怎么接：把传动轴横着怼到臂的侧面（**不啮合**）、或者把马达横着接在齿轮侧面（**不啮合**）。
-
-### 转速与应力（都是源码数值，不是估的）
-
-一次移动花 `1024 / |转速|` tick（`SequencedArmBlockEntity.tickMovementProgress`）；
-臂的应力是 **2 SU/转**（我们自己注册的 `BlockStressValues.IMPACTS`，自检盯着）。
-
-| 动力源 | 转速 | 一次移动 | 容量 |
-|---|---|---|---|
-| 创造马达（默认） | 16 | 64 tick ≈ 3.2 s | 16384（`AllBlocks:CREATIVE_MOTOR`），面板可调到 256 |
-| 创造马达（调到 32） | 32 | 32 tick ≈ 1.6 s | 同上 |
-| 手摇把手 | 32 | 32 tick | 8 × 32 = 256（我们那个彩蛋加成后 16 × 32 = 512） |
-| 水车 | 8 | 128 tick ≈ 6.4 s | 32 × 8 = 256（`AllBlocks:WATER_WHEEL`） |
-| 大水车 | 4 | 256 tick ≈ 12.8 s | 128 × 4 = 512（`AllBlocks:LARGE_WATER_WHEEL`） |
-
-32 转/分时臂只吃 2 × 32 = 64 SU，上面每一个都带得动 —— 真正的差别是**快慢**。
-注意手摇只有"摇着的那 10 tick"有转速，手一停网络就断、臂当场停手（这正是「自给自足」那个彩蛋的由来）。
+一句容易说错的话：红框的判据是「**偏移**在不在臂的范围里」，而偏移 = 世界位置 − 原点；
+因为原点通常就点在臂上，所以"离原点太远"与"离臂太远"是同一件事（若把原点设到别处，就只是离那个原点太远）。
 
 ## 四、摆法（请按这张图摆、按这张图框选导出）
 
 俯视（`y = 0` 是底板层，上图方向 = `-z`）：
 
 ```
-        x=0   x=1   x=2   x=3   x=4
+        x=0   x=1   x=2   x=3   x=4   x=5   x=6
        ┌─────┬─────┬─────┬─────┬─────┐
 z=0    │     │     │     │     │     │
        ├─────┼─────┼─────┼─────┼─────┤
 z=1    │     │     │     │     │     │
        ├─────┼─────┼─────┼─────┼─────┤
-z=2    │ [B] │     │(臂) │     │ [A] │      A = 取件口置物台 (4,1,2)
-       ├─────┼─────┼─────┼─────┼─────┤      B = 放件口置物台 (0,1,2)
-z=3    │     │     │ 齿轮 │     │     │      臂 = 可编程动力臂 (2,1,2)
-       ├─────┼─────┼─────┼─────┼─────┤      齿轮 = 小齿轮（竖直轴）(2,1,3)
-z=4    │     │     │     │     │     │      马达 = 创造马达（朝下扣在齿轮上）(2,2,3)
+z=2    │ [B] │     │(臂) │     │ [A] │             A = 输入口 (4,1,2)
+       ├─────┼─────┼─────┼─────┼─────┤             B = 输出口 (0,1,2)
+z=3    │     │     │ 齿轮 │     │     │             臂 = (2,1,2)
+       ├─────┼─────┼─────┼─────┼─────┤             齿轮 = 竖直轴小齿轮 (2,1,3)
+z=4    │     │     │     │     │     │             马达 = 创造马达朝下 (2,2,3)
+       ├─────┼─────┼─────┼─────┼─────┘
+z=5    │     │     │     │     │
+       ├─────┼─────┼─────┼─────┼─────┐
+z=6    │     │     │     │     │     │ (6,1,6) ← 演示"太远 ⇒ 红框"的远置物台
        └─────┴─────┴─────┴─────┴─────┘
 ```
 
 方块清单：
 
-- 底板：任意一层方块铺满 `y=0` 的 5×5（`showBasePlate()` 铺的就是这一层），推荐 `minecraft:polished_andesite`；
-- `create:depot` ×2：`(4,1,2)` 与 `(0,1,2)`；
+- 底板：任意方块铺满 `y=0` 的 5×5（推荐 `minecraft:polished_andesite`）——`showBasePlate()` 铺的就是这一层；
+- `create:depot` ×3：`(4,1,2)` 输入、`(0,1,2)` 输出、`(6,1,6)` 演示"太远"（这只在**底板之外**，浮着就行）；
 - 可编程动力臂 ×1：`(2,1,2)`；
-- `create:cogwheel` ×1：`(2,1,3)`（**竖直轴**：手持齿轮右键底板的顶面，默认就是竖直轴）；
-- `create:creative_motor` ×1：`(2,2,3)`（右键齿轮的**顶面**放下，自动朝下、与齿轮同轴）。
+- `create:cogwheel` ×1：`(2,1,3)`（**竖直轴**：手持齿轮右键底板顶面）；
+- `create:creative_motor` ×1：`(2,2,3)`（右键齿轮**顶面**放下，自动朝下、与齿轮同轴）。
 
-**框选范围**：从 `(0,0,0)` 到 `(4,2,4)` 的整块（含底板与马达那一层，别多框、别少框）。
+为什么要"旁边的齿轮 + 顶上的马达"：臂的转轴竖直（`SequencedArmBlock:103-105`），且
+`KineticBlock.hasShaftTowards` 默认 false（Create 6.0.10 `KineticBlock:51-53`）⇒ **不接传动轴，只被相邻齿轮带动**
+（自家类注释 `:58-60`）。马达必须与齿轮同轴，横着塞不啮合。
+
+**框选范围**：`(0,0,0)` 到 `(6,2,6)`。
 
 ## 五、导出步骤
 
-1. 进游戏，照上面摆好（创造模式、平坦地形最省事）。
+1. 照上图摆好（创造模式、平坦地形最省事）。
 2. 拿 Create 的**蓝图与笔**（`create:schematic_and_quill`），右键两个对角框住上面那个范围。
 3. 保存到 `run/schematics/<随便什么名字>.nbt`。
-4. 把它改名为 `arm_transfer.nbt`，放进
-   `src/main/resources/assets/create_sequenced_mechanical_arm/ponder/`。
-5. 重新构建客户端。自检那行会从「结构 nbt 待补」变成「结构 nbt 在位」。
+4. 改名 `arm_basic.nbt`，放进 `src/main/resources/assets/create_sequenced_mechanical_arm/ponder/`。
+5. 重新构建客户端：自检那行会从「结构 nbt 待补」变成「结构 nbt 在位」。
 
-## 六、你导出后可能要改的
+## 六、脚本纪律
 
-如果实际位置与上表不同（比如你框选多了几层、底板不在 `y=0`），只改 `ArmPonderScenes` 顶部的常量：
-
-```java
-public static final BlockPos ARM_AT     = new BlockPos(2, 1, 2);
-public static final BlockPos PICKUP_AT  = new BlockPos(4, 1, 2);
-public static final BlockPos DROPOFF_AT = new BlockPos(0, 1, 2);
-public static final BlockPos COG_AT     = new BlockPos(2, 1, 3);
-public static final BlockPos MOTOR_AT   = new BlockPos(2, 2, 3);
-public static final int      RPM        = 32;   // 场景里演示的转速
-```
-
-摆法以外的节奏参数：`SWING_TICKS`（一次摆动几 tick，默认 32 = 真机 32 转/分时的 `1024 / 32`）。
+- **场景 id 三处一致**：`arm_basic` 同时是 nbt 文件名、注册名、`scene.title(...)` 的第一个参数
+  （后者决定文案键的中段：`create_sequenced_mechanical_arm.ponder.arm_basic.*`）。
+- **一次 `say(...)` = 一个 `text_N` 键**（`say` 内部只调一次 `.text()`）。加/删一条文案必须同步
+  `ArmPonderScenes.TEXT_COUNT`，自检盯着两头（前 N 条必须在，第 N+1 条必须不在）。
+- `say(...)` 的 `english` 参数同时是语言键的兜底文案，**必须与 `en_us.json` 里那条一字不差**。
 
 ## 七、怎么验证
 
-- 客户端日志里的一行：`[selfcheck] 思索场景: OK（arm_transfer 已挂到动力臂，文案 13/13 齐，结构 nbt 在位）`；
+- 客户端日志：`[selfcheck] 思索场景: OK（arm_basic 已挂到动力臂，文案 18/18 齐，结构 nbt 在位）`；
 - 游戏内：鼠标放在动力臂物品上按住思索键（默认 `W`）；
-- 或直接开场景：`/ponder create_sequenced_mechanical_arm:arm_transfer`；
-- 改了文案/脚本想立刻看效果：`/ponder reload`（客户端重新加载所有插件）。
+- 或直接开：`/ponder create_sequenced_mechanical_arm:arm_basic`；
+- 改了文案/脚本想立刻看：`/ponder reload`。
 
 ## 八、已知限制
 
-- 臂的摆动是**我们算的**（`SequencedArmBlockEntity.poseAt` 同一份实现），不是真机录制；
+- 臂的摆动是我们算的（`SequencedArmBlockEntity.poseAt` 同一份实现），不是真机录制；
 - 场景里的物品是假物件：`createItemOnBeltLike` / `removeItemsFromBelt` 只在置物台上摆样子；
-- 场景里的齿轮/马达只是**看得见的转**：假世界没有动力网络，转速来自 `setKineticSpeed` 写进 NBT 的 `Speed`，
-  与"臂真的在转"没有关系（臂的走位由 `ArmSwingInstruction` 单独推）。
+- 齿轮/马达只是"看得见的转"：假世界没有动力网络，转速来自写进 NBT 的 `Speed`；
+- 操作框塞不进任意文字（见第二节），说明一律用叠一个文本框的办法。

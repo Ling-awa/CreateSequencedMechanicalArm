@@ -4,10 +4,14 @@ import com.simibubi.create.foundation.ponder.CreateSceneBuilder;
 
 import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmAngleTarget;
 import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmBlockEntity;
+import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmRegistration;
 
+import net.createmod.catnip.math.Pointing;
 import net.createmod.ponder.api.PonderPalette;
+import net.createmod.ponder.api.element.TextElementBuilder;
 import net.createmod.ponder.api.scene.SceneBuilder;
 import net.createmod.ponder.api.scene.SceneBuildingUtil;
+import net.createmod.ponder.api.scene.Selection;
 import net.createmod.ponder.foundation.PonderScene;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,36 +22,42 @@ import net.minecraft.world.phys.Vec3;
 import java.util.function.Consumer;
 
 /**
- * 「它怎么把东西从这只置物台搬到那只」这一个思索场景。
+ * 「第一节：可编程动力臂的基本用法」这一个思索场景。
  *
  * <p><b>思索是什么</b>：一份 {@code .nbt} 结构 + 一条指令时间线，在一份假世界（{@code PonderLevel}）里
  * 放电影。假世界里没有 tick、没有玩家、没有服务端，我们自己的程序解释器也不会跑 ——
- * 所以**这里每一帧都是我们写出来的**，不是真机录屏（详见 {@code docs/ponder.md}）。
+ * 所以**这里每一帧都是我们写出来的**，不是真机录像（详见 {@code docs/ponder.md}）。
  *
- * <p><b>坐标从哪来</b>：{@code .nbt} 被 {@code placeInWorld(level, BlockPos.ZERO, ..)} 放到原点，
- * 于是场景坐标 = 导出后的归一化坐标，{@code y = 0} 就是底板那一层。下面三个常量与
- * {@code docs/ponder.md} 里那张摆法图一一对应；你按图摆、按图框选导出，这里就不用改。
+ * <p><b>手势与框的颜色不是编的</b>（全部落在实现里，写文案前先核过）：
+ * <ul>
+ *   <li>中键（选取方块）= 把卡上的录制原点设到指向的位置 —— {@code OperationTableHandler:347-357}；</li>
+ *   <li>潜行右键 = 切换 录入 / 编辑 模式；编辑模式右键方块 = 开编辑器；录入模式右键方块 = 录一条
+ *       —— {@code OperationTableHandler:394-414}；</li>
+ *   <li>没设原点时录不进去（{@code card.need_origin}）—— {@code OperationTableHandler:443-447}；</li>
+ *   <li><b>蓝框</b> = 原点（{@code 0x7FCDE0}）、<b>黄框</b> = 条目够得到、<b>红框</b> = 超出臂的活动范围
+ *       —— {@code OperationTableHandler:258-301}（颜色取自 Create {@code ArmInteractionPoint:198-199}）。</li>
+ * </ul>
  */
 public class ArmPonderScenes {
 
 	/** 场景 id。**同时**是 {@code assets/<modid>/ponder/<id>.nbt} 的文件名和文案键的中段，三处必须一致。 */
-	public static final String SCENE_ID = "arm_transfer";
+	public static final String SCENE_ID = "arm_basic";
 
 	/**
 	 * 本场景会用到几条文案（{@code text_1 .. text_N}）。
 	 *
-	 * <p>为什么要有这个数：文案键的编号是 {@code showText().text()} 的**调用顺序**自增
-	 * （ponder {@code PonderScene:404-417}），多一条少一条都不会报错，只会安静地错位。
-	 * 自检拿它盯着两头：前 N 条必须都在，第 N+1 条必须不在。
+	 * <p>文案键的编号是 {@code showText().text()} 的**调用顺序**自增（ponder {@code PonderScene:404-417}），
+	 * 多一条少一条都不会报错、只会安静地错位。本类的写法保证「一次 {@link #say} = 一个键」，
+	 * 所以这个数就是 {@code say(...)} 的调用次数，自检拿它盯两头（前 N 条必须在，第 N+1 条必须不在）。
 	 */
-	public static final int TEXT_COUNT = 13;
+	public static final int TEXT_COUNT = 18;
 
 	// ——— 摆法（与 docs/ponder.md 的图一致）———
 	public static final int PLATE_SIZE = 5;
 	public static final BlockPos ARM_AT = new BlockPos(2, 1, 2);
-	/** 取件口（输入）：东侧那只置物台。 */
+	/** 输入口（取出）：东侧那只置物台。 */
 	public static final BlockPos PICKUP_AT = new BlockPos(4, 1, 2);
-	/** 放件口（输出）：西侧那只置物台。 */
+	/** 输出口（放入）：西侧那只置物台。 */
 	public static final BlockPos DROPOFF_AT = new BlockPos(0, 1, 2);
 	/**
 	 * 动力：竖直轴小齿轮，贴在臂的南侧一格。
@@ -60,6 +70,14 @@ public class ArmPonderScenes {
 	public static final BlockPos COG_AT = new BlockPos(2, 1, 3);
 	/** 齿轮自己的输入：创造马达扣在齿轮正上方（同轴）。横向塞马达是不啮合的。 */
 	public static final BlockPos MOTOR_AT = new BlockPos(2, 2, 3);
+	/**
+	 * 演示「红框 = 够不到」用的那只远置物台。
+	 *
+	 * <p>相对原点（臂）偏移 {@code (4, 0, 4)}，距离² = 32 &gt; 25（臂的范围取 Create 的
+	 * {@code mechanicalArmRange} 默认 5 格，判据 {@code ProgramRuntime.offsetInArmRange}）⇒ 必然红。
+	 * 它在底板之外，正好演示 Create 那套"结构可以有底板以外的部分"。
+	 */
+	public static final BlockPos FAR_AT = new BlockPos(6, 1, 6);
 	/** 场景里演示的转速。32 转/分 ⇒ 一次移动 1024 / 32 = 32 tick。 */
 	public static final int RPM = 32;
 
@@ -68,74 +86,177 @@ public class ArmPonderScenes {
 
 	private ArmPonderScenes() {}
 
-	public static void transfer(SceneBuilder builder, SceneBuildingUtil util) {
+	public static void basic(SceneBuilder builder, SceneBuildingUtil util) {
 		CreateSceneBuilder scene = new CreateSceneBuilder(builder);
-		scene.title(SCENE_ID, "Moving items from one depot into another");
+		scene.title(SCENE_ID, "The basics of a programmable mechanical arm");
 		scene.configureBasePlate(0, 0, PLATE_SIZE);
 		scene.showBasePlate();
+		scene.idle(20);
+
+		ItemStack card = SequencedArmRegistration.OPERATION_TABLE.get()
+			.getDefaultInstance();
+		ItemStack copper = new ItemStack(Items.COPPER_INGOT);
+		ItemStack iron = new ItemStack(Items.IRON_INGOT);
 
 		BlockPos arm = ARM_AT;
 		BlockPos pickup = PICKUP_AT;
 		BlockPos dropoff = DROPOFF_AT;
 		BlockPos cog = COG_AT;
 		BlockPos motor = MOTOR_AT;
-		ItemStack cargo = new ItemStack(Items.COPPER_INGOT);
+		BlockPos far = FAR_AT;
 
-		// 1) 臂登场：先讲清楚它"不是自己找活的"
-		scene.idle(20);
+		Vec3 armFace = util.vector()
+			.blockSurface(arm, Direction.WEST);
+		Vec3 pickupFace = util.vector()
+			.blockSurface(pickup, Direction.NORTH);
+		Vec3 dropFace = util.vector()
+			.blockSurface(dropoff, Direction.NORTH);
+		Vec3 farFace = util.vector()
+			.blockSurface(far, Direction.NORTH);
+		Selection armSel = util.select()
+			.position(arm);
+
+		// —— 1. 臂 + 齿轮 + 马达登场：先讲动力怎么接（和他的第一节第 1 条对应）——
+		scene.world()
+			.showSection(armSel, Direction.DOWN);
+		scene.idle(10);
+		say(scene, 70, 80, "A programmable arm works like the mechanical arm, and takes its rotation the same way", armFace,
+			PonderPalette.WHITE, true);
+
 		scene.world()
 			.showSection(util.select()
-				.position(arm), Direction.DOWN);
+				.position(cog), Direction.DOWN);
 		scene.idle(10);
-		scene.overlay()
-			.showText(70)
-			.attachKeyFrame()
-			.colored(PonderPalette.WHITE)
-			.text("This arm does not look for work on its own - it works through the operation table, entry by entry")
-			.pointAt(util.vector()
-				.blockSurface(arm, Direction.WEST))
-			.placeNearTarget();
-		scene.idle(80);
+		say(scene, 70, 80, "A small cogwheel with a vertical axis, placed right next to it, is enough to drive it",
+			util.vector()
+				.topOf(cog),
+			PonderPalette.WHITE, false);
 
-		// 2) 两只置物台：蓝 = 取件口，黄 = 放件口
+		scene.world()
+			.showSection(util.select()
+				.position(motor), Direction.UP);
+		scene.idle(10);
+		scene.world()
+			.setKineticSpeed(util.select()
+				.fromTo(cog, motor)
+				.add(armSel), RPM);
+		scene.idle(10);
+		say(scene, 80, 90, "The cogwheel needs input of its own: a motor sits right on top of it",
+			util.vector()
+				.blockSurface(motor, Direction.NORTH),
+			PonderPalette.WHITE, false);
+
+		// —— 2. 齿轮、马达退场：接下来只讲臂本身与操作表 ——
+		scene.world()
+			.hideSection(util.select()
+				.position(motor), Direction.UP);
+		scene.world()
+			.hideSection(util.select()
+				.position(cog), Direction.UP);
+		scene.idle(10);
+		say(scene, 70, 80, "Unlike the mechanical arm, you place this one first and import its operations afterwards",
+			armFace, PonderPalette.WHITE, true);
+
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 60)
+			.withItem(card);
+		say(scene, 70, 80, "The operations live in an operation table - you edit and import them with it", armFace,
+			PonderPalette.WHITE, false);
+
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 50)
+			.rightClick()
+			.whileSneaking()
+			.withItem(card);
+		say(scene, 80, 95,
+			"Sneak and right-click with the table to switch modes; in recording mode a right-click on a block adds one entry",
+			armFace, PonderPalette.WHITE, false);
+
+		// —— 3. 两只置物台登场，先讲"必须设原点" ——
 		scene.world()
 			.showSection(util.select()
 				.position(pickup), Direction.DOWN);
-		scene.idle(10);
-		scene.overlay()
-			.showText(50)
-			.colored(PonderPalette.INPUT)
-			.text("The blue depot acts as the pickup point")
-			.pointAt(util.vector()
-				.blockSurface(pickup, Direction.NORTH))
-			.placeNearTarget();
-		scene.idle(60);
-
+		scene.idle(5);
 		scene.world()
 			.showSection(util.select()
 				.position(dropoff), Direction.DOWN);
 		scene.idle(10);
-		scene.overlay()
-			.showText(50)
-			.colored(PonderPalette.OUTPUT)
-			.text("The yellow depot acts as the drop-off point")
-			.pointAt(util.vector()
-				.blockSurface(dropoff, Direction.NORTH))
-			.placeNearTarget();
-		scene.idle(60);
+		say(scene, 80, 95, "Nothing can be recorded yet - middle-click the arm first, to put the origin on it", armFace,
+			PonderPalette.RED, true);
 
-		// 3) 取件口上放一件货 ⇒ 臂转过去、伸手、拿走
-		scene.world()
-			.createItemOnBeltLike(pickup, Direction.SOUTH, cargo);
-		scene.idle(20);
 		scene.overlay()
-			.showText(60)
-			.attachKeyFrame()
-			.text("Once something sits on the pickup depot, the arm turns and reaches for it")
-			.pointAt(util.vector()
-				.topOf(pickup))
-			.placeNearTarget();
+			.showControls(armFace, Pointing.RIGHT, 50)
+			.showing(PonderGestures.middleClick())
+			.withItem(card);
+		scene.idle(7);
+		scene.overlay()
+			.showOutline(PonderPalette.INPUT, new Object(), armSel, 90);
+		say(scene, 80, 95, "Middle-click with the table puts a blue box around the arm: that is the origin", armFace,
+			PonderPalette.INPUT, false);
+
+		say(scene, 85, 95,
+			"Where the origin sits does not change the result: a target is the arm's position plus the recorded offset",
+			armFace, PonderPalette.GREEN, false);
+
+		// —— 先选「当前操作」：右键只负责把当前那一条录下来 ——
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 50)
+			.scroll()
+			.withItem(card);
+		say(scene, 80, 95,
+			"Alt and the scroll wheel pick the current operation; a right-click records exactly that operation",
+			armFace, PonderPalette.WHITE, false);
+
+		// —— 输入口那一条：右键 + 黄框 ——
+		scene.overlay()
+			.showControls(pickupFace, Pointing.RIGHT, 40)
+			.rightClick()
+			.withItem(card);
+		scene.idle(7);
+		scene.overlay()
+			.showOutline(PonderPalette.OUTPUT, new Object(), util.select()
+				.position(pickup), 90);
+		say(scene, 80, 95, "With take selected, right-click the input depot to record it", pickupFace,
+			PonderPalette.OUTPUT, true);
+
+		say(scene, 80, 95, "The yellow box shows where that relative coordinate actually lands in the world",
+			pickupFace, PonderPalette.OUTPUT, false);
+
+		// —— 红框：够不到 ——
+		scene.world()
+			.showSection(util.select()
+				.position(far), Direction.DOWN);
+		scene.idle(10);
+		scene.overlay()
+			.showOutline(PonderPalette.RED, new Object(), util.select()
+				.position(far), 90);
+		say(scene, 85, 95, "A red box means the entry is out of reach: too far from the origin for the arm", farFace,
+			PonderPalette.RED, true);
+		scene.world()
+			.hideSection(util.select()
+				.position(far), Direction.UP);
+		scene.idle(10);
+
+		// —— 输出口那一条 ——
+		scene.overlay()
+			.showControls(dropFace, Pointing.RIGHT, 40)
+			.rightClick()
+			.withItem(card);
+		scene.idle(7);
+		scene.overlay()
+			.showOutline(PonderPalette.OUTPUT, new Object(), util.select()
+				.position(dropoff), 90);
+		say(scene, 80, 95, "Switch to deposit and do the same on the output depot", dropFace, PonderPalette.OUTPUT,
+			true);
+
+		// —— 4. 铜锭走一趟：取出 -> 存臂上 -> 放入 -> 收回 ——
+		scene.world()
+			.createItemOnBeltLike(pickup, Direction.SOUTH, copper);
 		scene.idle(20);
+		say(scene, 70, 80, "Once a copper ingot shows up on the input depot, the arm reaches for it",
+			util.vector()
+				.topOf(pickup),
+			PonderPalette.INPUT, false);
 
 		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, pickup), SWING_TICKS));
 		scene.idle(SWING_TICKS);
@@ -143,128 +264,59 @@ public class ArmPonderScenes {
 			.removeItemsFromBelt(pickup);
 		// 直接写字段而不是 setHeldItem：那个方法会 markProgramDirty -> setChanged/sendData，
 		// 在一个假世界（PonderLevel）里既没有存档也没有网络，只会白跑一趟。
-		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = cargo.copy()));
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = copper.copy()));
 		scene.idle(10);
-		scene.overlay()
-			.showText(60)
-			.colored(PonderPalette.INPUT)
-			.text("While it travels, the item is held in the claw")
-			.pointAt(util.vector()
-				.topOf(pickup)
-				.add(0, 0.5, 0))
-			.placeNearTarget();
-		scene.idle(40);
+		say(scene, 80, 90, "Whatever it picks up is kept inside the arm until it deposits it",
+			util.vector()
+				.topOf(arm),
+			PonderPalette.GREEN, false);
+		scene.addInstruction(new ArmSwingInstruction(arm, SequencedArmAngleTarget.RESTING, SWING_TICKS));
+		scene.idle(SWING_TICKS);
 
-		// 4) 转到放件口、松手
 		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, dropoff), SWING_TICKS));
 		scene.idle(SWING_TICKS);
 		scene.world()
-			.createItemOnBeltLike(dropoff, Direction.UP, cargo);
+			.createItemOnBeltLike(dropoff, Direction.UP, copper);
 		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = ItemStack.EMPTY));
-		scene.idle(10);
-		scene.overlay()
-			.showText(60)
-			.attachKeyFrame()
-			.colored(PonderPalette.OUTPUT)
-			.text("The yellow depot catches it - the trip is one full cycle")
-			.pointAt(util.vector()
-				.topOf(dropoff))
-			.placeNearTarget();
-		scene.idle(60);
-
-		// 5) 收回：一次完整动作是「旋转 -> 伸出 -> 动手 -> 收回」，收回属于这一次
 		scene.addInstruction(new ArmSwingInstruction(arm, SequencedArmAngleTarget.RESTING, SWING_TICKS));
 		scene.idle(SWING_TICKS);
-		scene.overlay()
-			.showText(70)
-			.attachKeyFrame()
-			.text("One operation is: turn, reach out, act, then fold back - the fold back belongs to the same operation")
-			.pointAt(util.vector()
-				.blockSurface(arm, Direction.WEST))
-			.placeNearTarget();
-		scene.idle(80);
+		say(scene, 85, 95,
+			"Then it reaches to the output depot and lets go - that is the deposit entry you just recorded",
+			util.vector()
+				.topOf(dropoff),
+			PonderPalette.OUTPUT, false);
 
-		// 6) 拿什么、放哪里来自操作表
-		scene.overlay()
-			.showText(80)
-			.attachKeyFrame()
-			.colored(PonderPalette.GREEN)
-			.text("What to take and where to put it all lives in the operation table - right-click your own arm to edit it")
-			.pointAt(util.vector()
-				.blockSurface(arm, Direction.WEST))
-			.placeNearTarget();
-		scene.idle(90);
-
-		// 7) 可以反复搬
-		scene.overlay()
-			.showText(70)
-			.text("One arm can repeat this forever: pick here, drop there, then pick the next one")
-			.pointAt(util.vector()
-				.topOf(pickup))
-			.placeNearTarget();
-		scene.idle(80);
-
-		// 8) 动力：**不吃传动轴**，只有相邻齿轮能带动它（转轴竖直）—— 这是最常被问错的一条
+		// —— 5. 再来一块铁：它循环执行第一个任务 ——
 		scene.world()
-			.showSection(util.select()
-				.position(cog), Direction.DOWN);
-		scene.idle(10);
-		scene.overlay()
-			.showText(80)
-			.attachKeyFrame()
-			.colored(PonderPalette.RED)
-			.text("It does not take a shaft - only a cogwheel placed right next to it drives it, because its axis is vertical")
-			.pointAt(util.vector()
-				.topOf(cog))
-			.placeNearTarget();
-		scene.idle(90);
-
-		// 9) 齿轮自己也要有输入：马达扣在它正上方（同轴），横向塞马达是不啮合的
-		scene.world()
-			.showSection(util.select()
-				.position(motor), Direction.UP);
-		scene.idle(10);
-		scene.overlay()
-			.showText(80)
-			.attachKeyFrame()
-			.text("The cogwheel needs input of its own: a motor sits right on top of it, on the same vertical axis")
-			.pointAt(util.vector()
-				.blockSurface(motor, Direction.NORTH))
-			.placeNearTarget();
-		scene.idle(90);
-
-		// 真的让它转起来：只写 NBT 里的 Speed，渲染那边拿渲染时钟去乘（思索里没有 tick 也照样转）
-		scene.world()
-			.setKineticSpeed(util.select()
-				.fromTo(cog, motor)
-				.add(util.select()
-					.position(arm)), RPM);
+			.createItemOnBeltLike(pickup, Direction.SOUTH, iron);
 		scene.idle(20);
-		scene.overlay()
-			.showText(90)
-			.attachKeyFrame()
-			.colored(PonderPalette.GREEN)
-			.text("Speed sets the pace: 1024 / RPM ticks per move - 32 RPM means 32 ticks, twice that is twice as fast")
-			.pointAt(util.vector()
-				.topOf(cog))
-			.placeNearTarget();
-		scene.idle(100);
-
-		// 10) 断了动力就停手：它不会自己转起来
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, pickup), SWING_TICKS));
+		scene.idle(SWING_TICKS);
 		scene.world()
-			.setKineticSpeed(util.select()
-				.fromTo(cog, motor)
-				.add(util.select()
-					.position(arm)), 0);
-		scene.idle(20);
-		scene.overlay()
-			.showText(80)
-			.colored(PonderPalette.RED)
-			.text("Cut the rotation and it stops right there - the arm never spins itself up")
-			.pointAt(util.vector()
-				.blockSurface(arm, Direction.WEST))
+			.removeItemsFromBelt(pickup);
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = iron.copy()));
+		scene.idle(10);
+		say(scene, 90, 100, "It keeps looping through that one task, over and over", armFace, PonderPalette.WHITE, true);
+	}
+
+	/**
+	 * 一条文案：<b>一次调用 = 一个 {@code text_N} 键</b>（{@link #TEXT_COUNT} 就是按这个数的调用次数）。
+	 *
+	 * @param show     显示多少 tick
+	 * @param hold     显示完之后再等多少 tick（让观众看完）
+	 * @param english  英文原文 —— 同时是语言键的兜底文案，必须与 {@code en_us.json} 里那条一字不差
+	 */
+	private static void say(CreateSceneBuilder scene, int show, int hold, String english, Vec3 point,
+		PonderPalette color, boolean keyframe) {
+		TextElementBuilder text = scene.overlay()
+			.showText(show)
+			.colored(color)
+			.text(english)
+			.pointAt(point)
 			.placeNearTarget();
-		scene.idle(90);
+		if (keyframe)
+			text.attachKeyFrame();
+		scene.idle(hold);
 	}
 
 	/**
