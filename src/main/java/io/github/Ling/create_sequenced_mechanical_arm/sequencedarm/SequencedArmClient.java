@@ -5,11 +5,14 @@ import io.github.Ling.create_sequenced_mechanical_arm.client.ArmProgramScreen;
 import io.github.Ling.create_sequenced_mechanical_arm.client.ClipboardChecklistOverlay;
 import io.github.Ling.create_sequenced_mechanical_arm.client.OperationSelectionOverlay;
 import io.github.Ling.create_sequenced_mechanical_arm.client.ProgramImportScreen;
+import io.github.Ling.create_sequenced_mechanical_arm.client.ponder.ArmPonderPlugin;
 
+import net.createmod.ponder.foundation.PonderIndex;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
@@ -17,6 +20,18 @@ import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 /** 客户端注册（方块实体渲染器 + 菜单界面 + HUD 图层）。 */
 @EventBusSubscriber(modid = Create_sequenced_mechanical_arm.MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public class SequencedArmClient {
+
+	/**
+	 * 注册思索场景（把 {@code arm_transfer} 挂到动力臂物品上）。
+	 *
+	 * <p>为什么在这个时机：ponder 在 {@code PonderClient.modLoadCompleted()} 里才把所有插件跑一遍
+	 * （{@code PonderIndex.registerAll()}），而 {@code FMLClientSetupEvent} 比它早。Create 自己也是
+	 * 在同一时机注册的（{@code CreateClient:112}），跟着它就不会踩到"插件来晚了"的坑。
+	 */
+	@SubscribeEvent
+	public static void clientSetup(FMLClientSetupEvent event) {
+		event.enqueueWork(() -> PonderIndex.addPlugin(new ArmPonderPlugin()));
+	}
 
 	@SubscribeEvent
 	public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {

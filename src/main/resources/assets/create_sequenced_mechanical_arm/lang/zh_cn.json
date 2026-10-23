@@ -372,5 +372,16 @@
   "create_sequenced_mechanical_arm.gui.editor.status.props_pasted": "已粘贴属性",
   "create_sequenced_mechanical_arm.gui.editor.tip.copy_props": "中键复制属性",
   "create_sequenced_mechanical_arm.gui.editor.tip.paste_props": "右键粘贴属性",
-  "create_sequenced_mechanical_arm.gui.editor.tip.shift_refs": "按住 shift 查看跳转情况"
+  "create_sequenced_mechanical_arm.gui.editor.tip.shift_refs": "按住 shift 查看跳转情况",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.header": "把物品从一只置物台搬到另一只",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_1": "这条臂不会自己找活干 —— 它照着操作表，一条一条地做",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_2": "蓝色的置物台当「取件口」",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_3": "黄色的置物台当「放件口」",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_4": "取件口上有了货，臂就转过去伸手拿",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_5": "路上物品一直挂在爪子上",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_6": "转到放件口把它放下 —— 这一趟就是一次完整的搬运",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_7": "一次操作是：旋转 → 伸出 → 动手 → 收回；收回也属于这一次",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_8": "拿什么、放哪里，全写在操作表里 —— 右键自己的臂就能改",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_9": "一条臂可以一直这么搬：这里取、那里放，接着再取下一个",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_10": "它得先转起来才会动：接上传动轴，转速不低于 32 转/分"
 }

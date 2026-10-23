@@ -58,6 +58,9 @@ public class EditorSelfCheck {
 			logChecked("副手清单 HUD", () -> ClipboardChecklistOverlay.INSTANCE.selfCheck());
 			// 换卡判据（用户第九十轮：多张操作表之间切换时，青色状态行不更新）
 			logChecked("换卡判据", OperationTableHandler::cardSwitchSelfCheck);
+			// 思索场景（注册 / 脚本 / 文案键 / 结构 nbt 四件事，坏掉都是安静的）
+			logChecked("思索场景", () -> io.github.Ling.create_sequenced_mechanical_arm.client.ponder.ArmPonderSelfCheck
+				.selfCheck(mc));
 		} finally {
 			running = false; // 异常也要复位：不复位就等于整个游戏静音（UI 那一类）
 		}

@@ -372,5 +372,16 @@
   "create_sequenced_mechanical_arm.gui.editor.status.props_pasted": "Properties pasted",
   "create_sequenced_mechanical_arm.gui.editor.tip.copy_props": "Middle click to copy properties",
   "create_sequenced_mechanical_arm.gui.editor.tip.paste_props": "Right click to paste properties",
-  "create_sequenced_mechanical_arm.gui.editor.tip.shift_refs": "Hold shift to see what jumps here"
+  "create_sequenced_mechanical_arm.gui.editor.tip.shift_refs": "Hold shift to see what jumps here",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.header": "Moving items from one depot into another",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_1": "This arm does not look for work on its own - it works through the operation table, entry by entry",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_2": "The blue depot acts as the pickup point",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_3": "The yellow depot acts as the drop-off point",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_4": "Once something sits on the pickup depot, the arm turns and reaches for it",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_5": "While it travels, the item is held in the claw",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_6": "The yellow depot catches it - the trip is one full cycle",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_7": "One operation is: turn, reach out, act, then fold back - the fold back belongs to the same operation",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_8": "What to take and where to put it all lives in the operation table - right-click your own arm to edit it",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_9": "One arm can repeat this forever: pick here, drop there, then pick the next one",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_10": "It needs rotation to move at all: hook it to a shaft turning at 32 RPM or faster"
 }
