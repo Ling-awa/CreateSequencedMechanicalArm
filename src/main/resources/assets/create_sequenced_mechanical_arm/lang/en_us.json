@@ -383,5 +383,8 @@
   "create_sequenced_mechanical_arm.ponder.arm_transfer.text_7": "One operation is: turn, reach out, act, then fold back - the fold back belongs to the same operation",
   "create_sequenced_mechanical_arm.ponder.arm_transfer.text_8": "What to take and where to put it all lives in the operation table - right-click your own arm to edit it",
   "create_sequenced_mechanical_arm.ponder.arm_transfer.text_9": "One arm can repeat this forever: pick here, drop there, then pick the next one",
-  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_10": "It needs rotation to move at all: hook it to a shaft turning at 32 RPM or faster"
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_10": "It does not take a shaft - only a cogwheel placed right next to it drives it, because its axis is vertical",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_11": "The cogwheel needs input of its own: a motor sits right on top of it, on the same vertical axis",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_12": "Speed sets the pace: 1024 / RPM ticks per move - 32 RPM means 32 ticks, twice that is twice as fast",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_13": "Cut the rotation and it stops right there - the arm never spins itself up"
 }

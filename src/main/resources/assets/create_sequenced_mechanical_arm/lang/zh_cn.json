@@ -383,5 +383,8 @@
   "create_sequenced_mechanical_arm.ponder.arm_transfer.text_7": "一次操作是：旋转 → 伸出 → 动手 → 收回；收回也属于这一次",
   "create_sequenced_mechanical_arm.ponder.arm_transfer.text_8": "拿什么、放哪里，全写在操作表里 —— 右键自己的臂就能改",
   "create_sequenced_mechanical_arm.ponder.arm_transfer.text_9": "一条臂可以一直这么搬：这里取、那里放，接着再取下一个",
-  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_10": "它得先转起来才会动：接上传动轴，转速不低于 32 转/分"
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_10": "它不吃传动轴 —— 只有紧贴它旁边的齿轮能带动它（它的转轴是竖直的）",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_11": "齿轮自己也要有输入：马达扣在它正上方，同一根竖直轴",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_12": "转速定快慢：1024 ÷ 转速 = 一次移动的 tick —— 32 转/分就是 32 tick",
+  "create_sequenced_mechanical_arm.ponder.arm_transfer.text_13": "动力一断它就停在那里 —— 它不会自己转起来"
 }

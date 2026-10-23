@@ -40,7 +40,7 @@ public class ArmPonderScenes {
 	 * （ponder {@code PonderScene:404-417}），多一条少一条都不会报错，只会安静地错位。
 	 * 自检拿它盯着两头：前 N 条必须都在，第 N+1 条必须不在。
 	 */
-	public static final int TEXT_COUNT = 10;
+	public static final int TEXT_COUNT = 13;
 
 	// ——— 摆法（与 docs/ponder.md 的图一致）———
 	public static final int PLATE_SIZE = 5;
@@ -49,6 +49,19 @@ public class ArmPonderScenes {
 	public static final BlockPos PICKUP_AT = new BlockPos(4, 1, 2);
 	/** 放件口（输出）：西侧那只置物台。 */
 	public static final BlockPos DROPOFF_AT = new BlockPos(0, 1, 2);
+	/**
+	 * 动力：竖直轴小齿轮，贴在臂的南侧一格。
+	 *
+	 * <p>为什么是"旁边的齿轮"而不是"传动轴"：臂的转轴是竖直的（{@code getRotationAxis} = Y，
+	 * {@code SequencedArmBlock:103-105}），而 {@code KineticBlock.hasShaftTowards} 默认 false
+	 * （Create 6.0.10 {@code KineticBlock:51-53}）—— 我们跟 Create 原版 {@code ArmBlock} 一样只实现
+	 * {@code ICogWheel}，**靠相邻齿轮取力**（自家类注释 `:58-60` 已经写过这一条）。
+	 */
+	public static final BlockPos COG_AT = new BlockPos(2, 1, 3);
+	/** 齿轮自己的输入：创造马达扣在齿轮正上方（同轴）。横向塞马达是不啮合的。 */
+	public static final BlockPos MOTOR_AT = new BlockPos(2, 2, 3);
+	/** 场景里演示的转速。32 转/分 ⇒ 一次移动 1024 / 32 = 32 tick。 */
+	public static final int RPM = 32;
 
 	/** 一次摆动花几 tick。真机是 {@code 1024 / |转速|}（32 转/分 ⇒ 32 tick），这里取同一个数。 */
 	private static final int SWING_TICKS = 32;
@@ -64,6 +77,8 @@ public class ArmPonderScenes {
 		BlockPos arm = ARM_AT;
 		BlockPos pickup = PICKUP_AT;
 		BlockPos dropoff = DROPOFF_AT;
+		BlockPos cog = COG_AT;
+		BlockPos motor = MOTOR_AT;
 		ItemStack cargo = new ItemStack(Items.COPPER_INGOT);
 
 		// 1) 臂登场：先讲清楚它"不是自己找活的"
@@ -189,14 +204,65 @@ public class ArmPonderScenes {
 			.placeNearTarget();
 		scene.idle(80);
 
-		// 8) 它得先转起来才会动（真机数值：1024 / 转速 tick 走完一次移动）
+		// 8) 动力：**不吃传动轴**，只有相邻齿轮能带动它（转轴竖直）—— 这是最常被问错的一条
+		scene.world()
+			.showSection(util.select()
+				.position(cog), Direction.DOWN);
+		scene.idle(10);
 		scene.overlay()
 			.showText(80)
 			.attachKeyFrame()
 			.colored(PonderPalette.RED)
-			.text("It needs rotation to move at all: hook it to a shaft turning at 32 RPM or faster")
+			.text("It does not take a shaft - only a cogwheel placed right next to it drives it, because its axis is vertical")
 			.pointAt(util.vector()
-				.topOf(arm))
+				.topOf(cog))
+			.placeNearTarget();
+		scene.idle(90);
+
+		// 9) 齿轮自己也要有输入：马达扣在它正上方（同轴），横向塞马达是不啮合的
+		scene.world()
+			.showSection(util.select()
+				.position(motor), Direction.UP);
+		scene.idle(10);
+		scene.overlay()
+			.showText(80)
+			.attachKeyFrame()
+			.text("The cogwheel needs input of its own: a motor sits right on top of it, on the same vertical axis")
+			.pointAt(util.vector()
+				.blockSurface(motor, Direction.NORTH))
+			.placeNearTarget();
+		scene.idle(90);
+
+		// 真的让它转起来：只写 NBT 里的 Speed，渲染那边拿渲染时钟去乘（思索里没有 tick 也照样转）
+		scene.world()
+			.setKineticSpeed(util.select()
+				.fromTo(cog, motor)
+				.add(util.select()
+					.position(arm)), RPM);
+		scene.idle(20);
+		scene.overlay()
+			.showText(90)
+			.attachKeyFrame()
+			.colored(PonderPalette.GREEN)
+			.text("Speed sets the pace: 1024 / RPM ticks per move - 32 RPM means 32 ticks, twice that is twice as fast")
+			.pointAt(util.vector()
+				.topOf(cog))
+			.placeNearTarget();
+		scene.idle(100);
+
+		// 10) 断了动力就停手：它不会自己转起来
+		scene.world()
+			.setKineticSpeed(util.select()
+				.fromTo(cog, motor)
+				.add(util.select()
+					.position(arm)), 0);
+		scene.idle(20);
+		scene.overlay()
+			.showText(80)
+			.colored(PonderPalette.RED)
+			.text("Cut the rotation and it stops right there - the arm never spins itself up")
+			.pointAt(util.vector()
+				.blockSurface(arm, Direction.WEST))
 			.placeNearTarget();
 		scene.idle(90);
 	}
