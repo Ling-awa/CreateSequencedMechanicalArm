@@ -88,11 +88,15 @@ z=6    │     │     │     │     │     │ (6,1,6) ← 演示"太远 ⇒
 
 方块清单：
 
-- 底板：任意方块铺满 `y=0` 的 5×5（推荐 `minecraft:polished_andesite`）——`showBasePlate()` 铺的就是这一层；
+- 底板：任意方块铺满 `y=0` 的 5×5 —— 当前这份导出用的是 `create:brass_casing`（`showBasePlate()` 铺的就是这一层）；
 - `create:depot` ×3：`(4,1,2)` 输入、`(0,1,2)` 输出、`(6,1,6)` 演示"太远"（这只在**底板之外**，浮着就行）；
-- 可编程动力臂 ×1：`(2,1,2)`；
-- `create:cogwheel` ×1：`(2,1,3)`（**竖直轴**：手持齿轮右键底板顶面）；
-- `create:creative_motor` ×1：`(2,2,3)`（右键齿轮**顶面**放下，自动朝下、与齿轮同轴）。
+- 可编程动力臂 ×1：`(2,1,2)`（`ceiling=false`）；
+- `create:cogwheel` ×1：`(2,1,3)`（`axis=y`）；
+- `create:creative_motor` ×1：`(2,2,3)`（`facing=down`）。
+
+已入库的 `arm_basic.nbt` 就是从「按上图摆好的世界」导出的那份：你导的 30 个方块原样保留，
+另外用 `.scratch/nbt/NbtTool.java` 把它扩到 `[7,3,7]` 并在 `(6,1,6)` 补了那只远置物台
+（结构文件就是 NBT，框漏了也能这样补一个 `blocks` 项）。
 
 为什么要"旁边的齿轮 + 顶上的马达"：臂的转轴竖直（`SequencedArmBlock:103-105`），且
 `KineticBlock.hasShaftTowards` 默认 false（Create 6.0.10 `KineticBlock:51-53`）⇒ **不接传动轴，只被相邻齿轮带动**
