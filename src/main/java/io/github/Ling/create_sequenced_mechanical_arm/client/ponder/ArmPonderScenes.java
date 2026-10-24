@@ -117,8 +117,15 @@ public class ArmPonderScenes {
 	/** 一次摆动花几 tick。真机是 {@code 1024 / |转速|}（32 转/分 ⇒ 32 tick），这里取同一个数。 */
 	private static final int SWING_TICKS = 32;
 
-	/** 场景二节奏更紧，摆得短一点（同样的动作，只是演得快）。 */
-	private static final int EX_SWING = 18;
+	/**
+	 * 场景二的节奏：第一件用"看得清"的速度，之后加速。
+	 *
+	 * <p>为什么必须加速：一件 = 金板 + 5 轮 × 3 件 = 33 个动作；一直做到料尽（12 件 + 第 13 件扑空）
+	 * 差不多 400 个动作。都按 12 tick 演要六七分钟，所以第一件 12 tick、之后 2 tick ——
+	 * 后面那段本来就只是"它在不停地干"，快放反而更像真实产线的观感。
+	 */
+	private static final int EX_SWING_SLOW = 12;
+	private static final int EX_SWING_FAST = 2;
 
 	private ArmPonderScenes() {}
 
@@ -528,74 +535,99 @@ public class ArmPonderScenes {
 		scene.markAsFinished();
 
 		// —— 之后**不再加任何文案**（用户口径：结束以后不必再描述），只让臂干活 ——
-
-		// 料一次性给够：四只料台各放一整组（64）
+		// 一件构件 = 金板 + 5 轮 × (小齿轮 / 大齿轮 / 铁粒)；一直重复到料尽：
+		// 64 个小齿轮刚好够 12 件（60 个）+ 第 13 件的 4 轮（4 个），**第 65 次取齿轮扑空**，臂停在那里。
+		ItemStack goldPile = createStack("create:golden_sheet", 64);
+		ItemStack cogPile = createStack("create:cogwheel", 64);
+		ItemStack largePile = createStack("create:large_cogwheel", 64);
+		ItemStack nuggetPile = createStack("minecraft:iron_nugget", 64);
 		scene.world()
-			.createItemOnBeltLike(goldDepot, Direction.SOUTH, createStack("create:golden_sheet", 64));
+			.createItemOnBeltLike(goldDepot, Direction.SOUTH, goldPile);
 		scene.world()
-			.createItemOnBeltLike(cogDepot, Direction.SOUTH, createStack("create:cogwheel", 64));
+			.createItemOnBeltLike(cogDepot, Direction.SOUTH, cogPile);
 		scene.world()
-			.createItemOnBeltLike(largeDepot, Direction.SOUTH, createStack("create:large_cogwheel", 64));
+			.createItemOnBeltLike(largeDepot, Direction.SOUTH, largePile);
 		scene.world()
-			.createItemOnBeltLike(nuggetDepot, Direction.SOUTH, createStack("minecraft:iron_nugget", 64));
+			.createItemOnBeltLike(nuggetDepot, Direction.SOUTH, nuggetPile);
 		scene.idle(20);
 
-		// 金板 -> 加工位
-		pickUp(scene, arm, goldDepot, gold, createStack("create:golden_sheet", 63));
-		putDown(scene, arm, assembly, gold);
-		// 一轮三件
-		pickUp(scene, arm, cogDepot, cog, createStack("create:cogwheel", 63));
-		deploy(scene, arm, assembly, incomplete);
-		pickUp(scene, arm, largeDepot, largeCog, createStack("create:large_cogwheel", 63));
-		deploy(scene, arm, assembly, ItemStack.EMPTY);
-		pickUp(scene, arm, nuggetDepot, nugget, createStack("minecraft:iron_nugget", 63));
-		deploy(scene, arm, assembly, ItemStack.EMPTY);
-		// 5 轮之后就是成品
-		scene.world()
-			.removeItemsFromBelt(assembly);
-		scene.world()
-			.createItemOnBeltLike(assembly, Direction.UP, product);
-		scene.idle(10);
-		// 取出成品 -> 漏斗
-		pickUp(scene, arm, assembly, product);
-		putDown(scene, arm, funnel, product);
-		// 接着做下一件（演到这里结束，臂一直在工作）
-		pickUp(scene, arm, goldDepot, gold, createStack("create:golden_sheet", 62));
-		putDown(scene, arm, assembly, gold);
-		pickUp(scene, arm, cogDepot, cog, createStack("create:cogwheel", 62));
-		deploy(scene, arm, assembly, incomplete);
-		pickUp(scene, arm, largeDepot, largeCog, createStack("create:large_cogwheel", 62));
-		deploy(scene, arm, assembly, ItemStack.EMPTY);
+		// 第一件用正常节奏演给人看，之后加速（否则 13 件 × 33 个动作要演六七分钟）
+		int goldLeft = 64;
+		int cogLeft = 64;
+		int largeLeft = 64;
+		int nuggetLeft = 64;
+		int cogAttempts = 0;
+		boolean firstProduct = true;
+		while (goldLeft > 0) {
+			int t = firstProduct ? EX_SWING_SLOW : EX_SWING_FAST;
+			// 金板 -> 加工位
+			takeFrom(scene, arm, goldDepot, gold, "create:golden_sheet", --goldLeft, t);
+			putDown(scene, arm, assembly, gold, t);
+			// 5 轮：小齿轮 / 大齿轮 / 铁粒
+			boolean outOfParts = false;
+			for (int round = 0; round < 5; round++) {
+				cogAttempts++;
+				if (cogLeft <= 0) {
+					// 第 65 次：料台已经空了 —— 伸手过去、什么也拿不到，停在这儿
+					swingTo(scene, arm, cogDepot, ItemStack.EMPTY, t);
+					outOfParts = true;
+					break;
+				}
+				takeFrom(scene, arm, cogDepot, cog, "create:cogwheel", --cogLeft, t);
+				deploy(scene, arm, assembly, round == 0 ? incomplete : ItemStack.EMPTY, t);
+
+				if (largeLeft <= 0 || nuggetLeft <= 0)
+					break; // 与齿轮同步耗尽，正常走不到这里
+				takeFrom(scene, arm, largeDepot, largeCog, "create:large_cogwheel", --largeLeft, t);
+				deploy(scene, arm, assembly, ItemStack.EMPTY, t);
+				takeFrom(scene, arm, nuggetDepot, nugget, "minecraft:iron_nugget", --nuggetLeft, t);
+				deploy(scene, arm, assembly, ItemStack.EMPTY, t);
+			}
+			if (outOfParts)
+				break;
+			// 5 轮装完 = 精密构件；取出来丢进漏斗
+			scene.world()
+				.removeItemsFromBelt(assembly);
+			scene.world()
+				.createItemOnBeltLike(assembly, Direction.UP, product);
+			scene.idle(firstProduct ? 12 : 4);
+			takeFrom(scene, arm, assembly, product, "", 0, t);
+			putDown(scene, arm, funnel, product, t);
+			firstProduct = false;
+		}
 	}
 
-	/** 走到料台、把那件取走（并挂到爪子上）。 */
-	private static void pickUp(CreateSceneBuilder scene, BlockPos arm, BlockPos from, ItemStack stack) {
-		pickUp(scene, arm, from, stack, ItemStack.EMPTY);
+	/** 走到某一格（{@code held} 为空 = 空手过去，比如"伸手扑空"那一下）。 */
+	private static void swingTo(CreateSceneBuilder scene, BlockPos arm, BlockPos target, ItemStack held, int ticks) {
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, target), ticks));
+		scene.idle(ticks);
+		if (!held.isEmpty())
+			scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = held.copy()));
 	}
 
 	/**
-	 * 同上，但取走之后把剩下的那堆**放回料台**。
+	 * 从料台取一件，并把"剩下的那一摞"放回去（{@code remaining <= 0} 或 {@code id} 为空 = 不放回）。
 	 *
-	 * <p>为什么需要它：{@code removeItemsFromBelt} 是把整摞拿走（置物台只放一摞），
-	 * 而场景二里料台上一开始就摆着 64 个 —— 取走一个之后那摞还剩 63 个，
-	 * 不补回去就会变成"拿一次整摞消失"，和"给够一组"的画面自相矛盾。
+	 * <p>为什么必须放回：{@code removeItemsFromBelt} 是把**整摞**拿走（置物台只放一摞）。
+	 * 料台上原本 64 个，取走一个还剩 63 个 —— 不补回去就变成"拿一次整摞消失"，
+	 * 而且"一直做到料尽、第 65 次扑空"这个结尾也就演不出来了。
 	 */
-	private static void pickUp(CreateSceneBuilder scene, BlockPos arm, BlockPos from, ItemStack stack,
-		ItemStack remaining) {
-		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, from), EX_SWING));
-		scene.idle(EX_SWING);
+	private static void takeFrom(CreateSceneBuilder scene, BlockPos arm, BlockPos depot, ItemStack held, String id,
+		int remaining, int ticks) {
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, depot), ticks));
+		scene.idle(ticks);
 		scene.world()
-			.removeItemsFromBelt(from);
-		if (!remaining.isEmpty())
+			.removeItemsFromBelt(depot);
+		if (remaining > 0 && !id.isEmpty())
 			scene.world()
-				.createItemOnBeltLike(from, Direction.UP, remaining);
-		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = stack.copy()));
+				.createItemOnBeltLike(depot, Direction.UP, createStack(id, remaining));
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = held.copy()));
 	}
 
 	/** 走到目标、放下手上那件（{@code display} 为空 = 只清爪子，不在目标上生成东西）。 */
-	private static void putDown(CreateSceneBuilder scene, BlockPos arm, BlockPos to, ItemStack display) {
-		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, to), EX_SWING));
-		scene.idle(EX_SWING);
+	private static void putDown(CreateSceneBuilder scene, BlockPos arm, BlockPos to, ItemStack display, int ticks) {
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, to), ticks));
+		scene.idle(ticks);
 		if (!display.isEmpty())
 			scene.world()
 				.createItemOnBeltLike(to, Direction.UP, display);
@@ -603,9 +635,10 @@ public class ArmPonderScenes {
 	}
 
 	/** 「组装」：手上那件压到加工位上（{@code display} 非空时把加工位那件换成它）。 */
-	private static void deploy(CreateSceneBuilder scene, BlockPos arm, BlockPos assembly, ItemStack display) {
-		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, assembly), EX_SWING));
-		scene.idle(EX_SWING);
+	private static void deploy(CreateSceneBuilder scene, BlockPos arm, BlockPos assembly, ItemStack display,
+		int ticks) {
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, assembly), ticks));
+		scene.idle(ticks);
 		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = ItemStack.EMPTY));
 		if (!display.isEmpty()) {
 			scene.world()
