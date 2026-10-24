@@ -409,7 +409,7 @@
   "create_sequenced_mechanical_arm.ponder.arm_work.text_2": "B",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_3": "C",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_4": "现在臂的任务是\n主循环：\n1 拿取A\n2 放入B\n3 放入C",
-  "create_sequenced_mechanical_arm.ponder.arm_work.text_5": "部分操作会失败，默认失败后会重试",
+  "create_sequenced_mechanical_arm.ponder.arm_work.text_5": "部分操作会失败，默认失败后会原地重试：失败时臂不会动，这样的红框只是标注",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_6": "A 上没有物品，臂会一直重试第 1 步「拿取A」",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_7": "表上的操作默认是从上到下按顺序执行的",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_8": "现在是第 3 步「放入C」，可臂是空的、没有东西可放，会一直重试",

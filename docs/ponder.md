@@ -216,8 +216,11 @@ scene.world().setKineticSpeed(armSel, -RPM);    // 臂与小齿轮啮合（修�
   （`TextWindowElement:148-152`，渲染时逐行 `drawString`），所以"程序原文"直接写在一条文案里。
 - **B 的过滤是真的**：`scene.world().setFilterData(选择, FunnelBlockEntity.class, 钻石)`，
   再 `showFilterSlotInput(...)` 把过滤槽点亮（与 Create 自己的漏斗场景同一招）。
-- **"一直重试"的演法**：`reachEmptyTwice(...)` —— 空手伸过去、缩回来、再来一趟。
-  臂手上有没有东西、能不能放，全靠 `heldItem` 与目标过滤，这里只演"走位"。
+- **失败时臂不动 —— 场景也必须这么演**（用户 2026-10-24 纠正）：真机失败是**原地重试**，
+  不空跑也不抖动画（`ProgramRuntime:2175-2189` 的 `handleFailure`；`preCheckFailure:1000-1010`
+  更是专门"别空跑一趟"）。所以这里不再让臂空手伸来伸去，而是用 `failedAttempt(...)`：
+  **臂完全静止**，只给目标套一个红框，并配一条文案说清楚"红框只是标注，不是它的动作"。
+  ⚠️ 谁要再把它改回"伸两次手"，就是又把教程写假了。
 - **右键臂给东西**：`showControls(...).rightClick().withItem(铁锭/钻石)` + 直接写 `heldItem`
   （真机语义是"交换"，见前面手势表）。
 

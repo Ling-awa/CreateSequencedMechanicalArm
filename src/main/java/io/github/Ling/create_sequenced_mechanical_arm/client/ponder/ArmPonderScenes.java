@@ -704,10 +704,12 @@ public class ArmPonderScenes {
 			"Right now the arm's task is\nmain loop:\n1 take from A\n2 put into B\n3 put into C", armFace,
 			PonderPalette.WHITE, true);
 
-		// —— 2. 失败默认重试：A 上空，伸两次手 ——
-		reachEmptyTwice(scene, arm, a);
-		say(scene, 90, 100, "Some operations can fail - and by default the arm retries them", armFace,
-			PonderPalette.RED, true);
+		// —— 2. 失败默认重试：A 上空 —— **臂不动**，只给 A 套红框标注"在原地重试" ——
+		failedAttempt(scene, util.select()
+			.position(a), WK_TICKS);
+		say(scene, 120, 120,
+			"Some operations fail, and by default the arm retries them in place: it does not move at all, so a red box like this is only a label",
+			armFace, PonderPalette.RED, true);
 		say(scene, 90, 100, "There is nothing on A, so it keeps retrying step 1, take from A", aFace,
 			PonderPalette.RED, false);
 
@@ -716,9 +718,10 @@ public class ArmPonderScenes {
 		takeFrom(scene, arm, a, diamond, "", 0, WK_TICKS);
 		putInFunnel(scene, arm, b, WK_TICKS);
 
-		// —— 4. 第 3 条「放入C」：手是空的，一直重试 ——
+		// —— 4. 第 3 条「放入C」：手是空的，一直重试（臂不动，红框标注）——
 		say(scene, 85, 95, "Entries run in order, top to bottom", armFace, PonderPalette.WHITE, true);
-		reachEmptyTwice(scene, arm, c);
+		failedAttempt(scene, util.select()
+			.position(c), WK_TICKS);
 		say(scene, 90, 100, "Now step 3, put into C - but the arm is empty, so it keeps retrying", cFace,
 			PonderPalette.RED, false);
 
@@ -737,7 +740,8 @@ public class ArmPonderScenes {
 		// —— 6. A 上放铁锭：拿起来，可是 B 只要钻石 ——
 		placeItem(scene, a, iron);
 		takeFrom(scene, arm, a, iron, "", 0, WK_TICKS);
-		reachEmptyTwice(scene, arm, b);
+		failedAttempt(scene, util.select()
+			.position(b), WK_TICKS);
 		say(scene, 95, 100, "Now step 2, put into B - but the held item does not match the filter, so it retries",
 			bFace, PonderPalette.RED, false);
 
@@ -770,7 +774,8 @@ public class ArmPonderScenes {
 		// —— 10. 铁锭走一趟：第 2 条失败 -> 跳过 -> 第 3 条放进 C ——
 		placeItem(scene, a, iron);
 		takeFrom(scene, arm, a, iron, "", 0, WK_TICKS);
-		reachEmptyTwice(scene, arm, b);
+		failedAttempt(scene, util.select()
+			.position(b), WK_TICKS);
 		say(scene, 100, 110, "The ingot cannot go into B, so a failure skips ahead to step 3, put into C", bFace,
 			PonderPalette.RED, false);
 		putInFunnel(scene, arm, c, WK_TICKS);
@@ -783,14 +788,20 @@ public class ArmPonderScenes {
 			armFace, PonderPalette.WHITE, false);
 	}
 
-	/** 空手伸过去、缩回来，来回两趟 —— 画面上"一直重试"就是这个样子。 */
-	private static void reachEmptyTwice(CreateSceneBuilder scene, BlockPos arm, BlockPos target) {
-		for (int i = 0; i < 2; i++) {
-			scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, target), WK_TICKS));
-			scene.idle(WK_TICKS);
-			scene.addInstruction(new ArmSwingInstruction(arm, SequencedArmAngleTarget.RESTING, WK_TICKS));
-			scene.idle(WK_TICKS);
-		}
+	/**
+	 * 一次"失败"的演示：**臂完全不动**，只给目标套一个红框标注"这一条正在原地重试"。
+	 *
+	 * <p>为什么要这样演（用户 2026-10-24 指出）：真机里失败是**原地重试**，不空跑也不抖动画
+	 * （{@code ProgramRuntime:2175-2189} 的 {@code handleFailure}：每 {@code PRECHECK_RETRY_TICKS}
+	 * 重跑一次前置检查；{@code preCheckFailure:1000-1010} 更是专门"别空跑一趟"）。
+	 * 之前场景里让臂空手伸过去再缩回来是**假的**，会被当成"失败会动"。所以这里只留
+	 * 红框 + 一段静止 —— 红框是界面标注（跟 HUD 的框同性质），不代表手臂动作。
+	 */
+	private static void failedAttempt(CreateSceneBuilder scene, Selection target, int ticks) {
+		scene.overlay()
+			.showOutline(PonderPalette.RED, new Object(), target, ticks);
+		scene.idle(ticks);
+		scene.idle(ticks); // 再停一段：让"它没动"这件事本身看得见
 	}
 
 	/** 在置物台上放一件。 */

@@ -409,7 +409,7 @@
   "create_sequenced_mechanical_arm.ponder.arm_work.text_2": "B",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_3": "C",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_4": "Right now the arm's task is\nmain loop:\n1 take from A\n2 put into B\n3 put into C",
-  "create_sequenced_mechanical_arm.ponder.arm_work.text_5": "Some operations can fail - and by default the arm retries them",
+  "create_sequenced_mechanical_arm.ponder.arm_work.text_5": "Some operations fail, and by default the arm retries them in place: it does not move at all, so a red box like this is only a label",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_6": "There is nothing on A, so it keeps retrying step 1, take from A",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_7": "Entries run in order, top to bottom",
   "create_sequenced_mechanical_arm.ponder.arm_work.text_8": "Now step 3, put into C - but the arm is empty, so it keeps retrying",
