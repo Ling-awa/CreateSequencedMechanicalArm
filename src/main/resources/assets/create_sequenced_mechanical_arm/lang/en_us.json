@@ -403,14 +403,5 @@
   "create_sequenced_mechanical_arm.ponder.arm_example.text_8": "Entry 4: drop it into the funnel - the funnel feeds the barrel",
   "create_sequenced_mechanical_arm.ponder.arm_example.text_9": "Switch to task assemble: a cogwheel, a large cogwheel and an iron nugget, each taken and deployed",
   "create_sequenced_mechanical_arm.ponder.arm_example.text_10": "Deploy means pressing the held part onto whatever sits on the assembly depot - that is the recipe",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_11": "Six entries done, so import it: right-click the arm with the table",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_12": "Off it goes: a gold sheet shows up on the depot, and the arm comes for it",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_13": "Down onto the assembly depot it goes",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_14": "The call fires: a cogwheel first",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_15": "Then a large cogwheel",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_16": "And an iron nugget - that is one round of three parts",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_17": "Five rounds like that and the piece on the assembly depot is a precision mechanism",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_18": "Take it out and drop it into the funnel",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_19": "Then the main loop starts over for the next sheet",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_20": "Out of material: this take finds nothing, so the arm just waits there - that is where it stops"
+  "create_sequenced_mechanical_arm.ponder.arm_example.text_11": "Six entries done, so import it: right-click the arm with the table"
 }

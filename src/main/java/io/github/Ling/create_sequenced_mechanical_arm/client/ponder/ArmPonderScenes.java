@@ -62,7 +62,7 @@ public class ArmPonderScenes {
 	/** 场景清单（注册顺序 = 思索界面里的顺序）。 */
 	public static final List<SceneEntry> SCENES = List.of(
 		new SceneEntry(BASIC_ID, 18, ArmPonderScenes::basic),
-		new SceneEntry(EXAMPLE_ID, 20, ArmPonderScenes::example));
+		new SceneEntry(EXAMPLE_ID, 11, ArmPonderScenes::example));
 
 	// ——— 摆法（与 docs/ponder.md 的图一致）———
 	public static final int PLATE_SIZE = 5;
@@ -527,68 +527,68 @@ public class ArmPonderScenes {
 		// markAsFinished 只做一件事：让界面上的「下一个」提前闪一下；后面的动画照样继续播。
 		scene.markAsFinished();
 
-		// 9) 开跑：金板 -> 加工位
+		// —— 之后**不再加任何文案**（用户口径：结束以后不必再描述），只让臂干活 ——
+
+		// 料一次性给够：四只料台各放一整组（64）
 		scene.world()
-			.createItemOnBeltLike(goldDepot, Direction.SOUTH, gold);
+			.createItemOnBeltLike(goldDepot, Direction.SOUTH, createStack("create:golden_sheet", 64));
+		scene.world()
+			.createItemOnBeltLike(cogDepot, Direction.SOUTH, createStack("create:cogwheel", 64));
+		scene.world()
+			.createItemOnBeltLike(largeDepot, Direction.SOUTH, createStack("create:large_cogwheel", 64));
+		scene.world()
+			.createItemOnBeltLike(nuggetDepot, Direction.SOUTH, createStack("minecraft:iron_nugget", 64));
 		scene.idle(20);
-		say(scene, 70, 80, "Off it goes: a gold sheet shows up on the depot, and the arm comes for it", goldFace,
-			PonderPalette.INPUT, false);
-		pickUp(scene, arm, goldDepot, gold);
-		say(scene, 70, 80, "Down onto the assembly depot it goes", assemblyFace, PonderPalette.OUTPUT, false);
+
+		// 金板 -> 加工位
+		pickUp(scene, arm, goldDepot, gold, createStack("create:golden_sheet", 63));
 		putDown(scene, arm, assembly, gold);
-
-		// 10) 任务二第 1 轮：小齿轮 / 大齿轮 / 铁粒
-		scene.world()
-			.createItemOnBeltLike(cogDepot, Direction.SOUTH, cog);
-		scene.idle(15);
-		say(scene, 70, 80, "The call fires: a cogwheel first", cogFace, PonderPalette.GREEN, true);
-		pickUp(scene, arm, cogDepot, cog);
+		// 一轮三件
+		pickUp(scene, arm, cogDepot, cog, createStack("create:cogwheel", 63));
 		deploy(scene, arm, assembly, incomplete);
-
-		scene.world()
-			.createItemOnBeltLike(largeDepot, Direction.SOUTH, largeCog);
-		scene.idle(15);
-		say(scene, 70, 80, "Then a large cogwheel", largeFace, PonderPalette.OUTPUT, false);
-		pickUp(scene, arm, largeDepot, largeCog);
+		pickUp(scene, arm, largeDepot, largeCog, createStack("create:large_cogwheel", 63));
 		deploy(scene, arm, assembly, ItemStack.EMPTY);
-
-		scene.world()
-			.createItemOnBeltLike(nuggetDepot, Direction.SOUTH, nugget);
-		scene.idle(15);
-		say(scene, 70, 80, "And an iron nugget - that is one round of three parts", nuggetFace, PonderPalette.OUTPUT,
-			false);
-		pickUp(scene, arm, nuggetDepot, nugget);
+		pickUp(scene, arm, nuggetDepot, nugget, createStack("minecraft:iron_nugget", 63));
 		deploy(scene, arm, assembly, ItemStack.EMPTY);
-
-		// 11) 5 轮之后成品
+		// 5 轮之后就是成品
 		scene.world()
 			.removeItemsFromBelt(assembly);
 		scene.world()
 			.createItemOnBeltLike(assembly, Direction.UP, product);
 		scene.idle(10);
-		say(scene, 85, 95, "Five rounds like that and the piece on the assembly depot is a precision mechanism",
-			assemblyFace, PonderPalette.GREEN, true);
-
-		// 12) 取出成品 -> 漏斗
+		// 取出成品 -> 漏斗
 		pickUp(scene, arm, assembly, product);
 		putDown(scene, arm, funnel, product);
-		say(scene, 80, 90, "Take it out and drop it into the funnel", funnelFace, PonderPalette.OUTPUT, false);
-
-		// 13) 回到开头，然后料尽
-		say(scene, 75, 85, "Then the main loop starts over for the next sheet", goldFace, PonderPalette.WHITE, false);
-		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, goldDepot), EX_SWING));
-		scene.idle(EX_SWING);
-		scene.idle(10);
-		say(scene, 90, 100, "Out of material: this take finds nothing, so the arm just waits there - that is where it stops",
-			goldFace, PonderPalette.RED, true);
+		// 接着做下一件（演到这里结束，臂一直在工作）
+		pickUp(scene, arm, goldDepot, gold, createStack("create:golden_sheet", 62));
+		putDown(scene, arm, assembly, gold);
+		pickUp(scene, arm, cogDepot, cog, createStack("create:cogwheel", 62));
+		deploy(scene, arm, assembly, incomplete);
+		pickUp(scene, arm, largeDepot, largeCog, createStack("create:large_cogwheel", 62));
+		deploy(scene, arm, assembly, ItemStack.EMPTY);
 	}
 
 	/** 走到料台、把那件取走（并挂到爪子上）。 */
 	private static void pickUp(CreateSceneBuilder scene, BlockPos arm, BlockPos from, ItemStack stack) {
+		pickUp(scene, arm, from, stack, ItemStack.EMPTY);
+	}
+
+	/**
+	 * 同上，但取走之后把剩下的那堆**放回料台**。
+	 *
+	 * <p>为什么需要它：{@code removeItemsFromBelt} 是把整摞拿走（置物台只放一摞），
+	 * 而场景二里料台上一开始就摆着 64 个 —— 取走一个之后那摞还剩 63 个，
+	 * 不补回去就会变成"拿一次整摞消失"，和"给够一组"的画面自相矛盾。
+	 */
+	private static void pickUp(CreateSceneBuilder scene, BlockPos arm, BlockPos from, ItemStack stack,
+		ItemStack remaining) {
 		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, from), EX_SWING));
 		scene.idle(EX_SWING);
 		scene.world()
 			.removeItemsFromBelt(from);
+		if (!remaining.isEmpty())
+			scene.world()
+				.createItemOnBeltLike(from, Direction.UP, remaining);
 		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = stack.copy()));
 	}
 
@@ -619,6 +619,12 @@ public class ArmPonderScenes {
 	private static ItemStack createItem(String id) {
 		ResourceLocation key = ResourceLocation.parse(id);
 		return new ItemStack(BuiltInRegistries.ITEM.get(key));
+	}
+
+	/** 按 id 取一组（{@code count} 个）—— 场景二"料一次性给够"用的就是它。 */
+	private static ItemStack createStack(String id, int count) {
+		ResourceLocation key = ResourceLocation.parse(id);
+		return new ItemStack(BuiltInRegistries.ITEM.get(key), Math.min(count, 64));
 	}
 
 	/**

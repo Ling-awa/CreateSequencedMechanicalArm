@@ -403,14 +403,5 @@
   "create_sequenced_mechanical_arm.ponder.arm_example.text_8": "第 4 条：放进漏斗 —— 漏斗接桶，产物直接进桶",
   "create_sequenced_mechanical_arm.ponder.arm_example.text_9": "换到任务二：小齿轮、大齿轮、铁粒，每种都是「取出 + 组装」",
   "create_sequenced_mechanical_arm.ponder.arm_example.text_10": "「组装」就是把手上的部件压到加工位那件上 —— 配方就是这么一层层盖的",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_11": "六条都录完，用表右键臂导入",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_12": "开跑：料台上出现金板，它来取了",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_13": "放到加工位上",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_14": "调用任务二：先来一个小齿轮",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_15": "再一个大齿轮",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_16": "最后是铁粒 —— 一轮三件装齐",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_17": "这样来回 5 轮，加工位上那件就是精密构件了",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_18": "把它取出来，丢进漏斗",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_19": "任务一回到开头，接着做下一张",
-  "create_sequenced_mechanical_arm.ponder.arm_example.text_20": "料用完了：这一次取不到金板，它就停在那儿等 —— 思索到此为止"
+  "create_sequenced_mechanical_arm.ponder.arm_example.text_11": "六条都录完，用表右键臂导入"
 }
