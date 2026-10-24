@@ -1,5 +1,6 @@
 package io.github.Ling.create_sequenced_mechanical_arm.client.ponder;
 
+import com.simibubi.create.content.logistics.funnel.FunnelBlockEntity;
 import com.simibubi.create.foundation.ponder.CreateSceneBuilder;
 
 import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmAngleTarget;
@@ -48,6 +49,8 @@ public class ArmPonderScenes {
 	public static final String BASIC_ID = "arm_basic";
 	/** 场景二 id：「生产精密构件示例」。同样三处一致（nbt 文件名 / 注册名 / title 的第一参数）。 */
 	public static final String EXAMPLE_ID = "arm_example";
+	/** 场景三 id：「执行顺序与跳转」。 */
+	public static final String WORK_ID = "arm_work";
 
 	/**
 	 * 一个场景的三件套：id、文案条数、脚本。
@@ -62,7 +65,8 @@ public class ArmPonderScenes {
 	/** 场景清单（注册顺序 = 思索界面里的顺序）。 */
 	public static final List<SceneEntry> SCENES = List.of(
 		new SceneEntry(BASIC_ID, 18, ArmPonderScenes::basic),
-		new SceneEntry(EXAMPLE_ID, 11, ArmPonderScenes::example));
+		new SceneEntry(EXAMPLE_ID, 11, ArmPonderScenes::example),
+		new SceneEntry(WORK_ID, 17, ArmPonderScenes::work));
 
 	// ——— 摆法（与 docs/ponder.md 的图一致）———
 	public static final int PLATE_SIZE = 5;
@@ -113,6 +117,22 @@ public class ArmPonderScenes {
 	/** 动力：竖直轴小齿轮 (2,1,3) + 朝下的创造马达 (2,2,3)（这份 nbt 里由 NbtTool 补进去的）。 */
 	public static final BlockPos EX_COG_WHEEL = new BlockPos(2, 1, 3);
 	public static final BlockPos EX_MOTOR = new BlockPos(2, 2, 3);
+
+	// ——— 场景三「执行顺序与跳转」的摆法（来自 run/schematics/arm_work.nbt）———
+	public static final BlockPos WK_ARM = new BlockPos(2, 1, 2);
+	/** 置物台 A：(0,1,2)。 */
+	public static final BlockPos WK_A = new BlockPos(0, 1, 2);
+	/** 黄铜漏斗 B：(3,2,1)，朝西插进桶 (4,2,1)。 */
+	public static final BlockPos WK_B = new BlockPos(3, 2, 1);
+	/** 黄铜漏斗 C：(3,2,3)，朝西插进桶 (4,2,3)。 */
+	public static final BlockPos WK_C = new BlockPos(3, 2, 3);
+	public static final BlockPos WK_B_BARREL = new BlockPos(4, 2, 1);
+	public static final BlockPos WK_C_BARREL = new BlockPos(4, 2, 3);
+	/** 动力（导出里没有，NbtTool 补的）。 */
+	public static final BlockPos WK_COG_WHEEL = new BlockPos(2, 1, 3);
+	public static final BlockPos WK_MOTOR = new BlockPos(2, 2, 3);
+	/** 场景三的节奏：比二慢一点，好让观众读文案。 */
+	private static final int WK_TICKS = 16;
 
 	/** 一次摆动花几 tick。真机是 {@code 1024 / |转速|}（32 转/分 ⇒ 32 tick），这里取同一个数。 */
 	private static final int SWING_TICKS = 32;
@@ -595,6 +615,198 @@ public class ArmPonderScenes {
 			putDown(scene, arm, funnel, product, t);
 			firstProduct = false;
 		}
+	}
+
+	/**
+	 * 场景三：「执行顺序与跳转」。
+	 *
+	 * <p>讲的是**运行时怎么走**：默认从上到下一条条来，失败默认重试；然后演示「成功后跳转 / 失败后跳过」
+	 * 怎么改变走向。臂的每一次"伸手"都是 {@link ArmSwingInstruction} 推出来的，失败的那几次就让它
+	 * 空手伸过去、再缩回来 —— 重试在画面上就是这个样子。
+	 *
+	 * <p>置物台 A 取件；黄铜漏斗 B 带**钻石过滤**（{@code setFilterData}），C 不过滤。
+	 */
+	public static void work(SceneBuilder builder, SceneBuildingUtil util) {
+		CreateSceneBuilder scene = new CreateSceneBuilder(builder);
+		scene.title(WORK_ID, "Execution order and jumps");
+		scene.configureBasePlate(0, 0, PLATE_SIZE);
+		scene.showBasePlate();
+		scene.idle(20);
+
+		ItemStack card = SequencedArmRegistration.OPERATION_TABLE.get()
+			.getDefaultInstance();
+		ItemStack diamond = new ItemStack(Items.DIAMOND);
+		ItemStack iron = new ItemStack(Items.IRON_INGOT);
+
+		BlockPos arm = WK_ARM;
+		BlockPos a = WK_A;
+		BlockPos b = WK_B;
+		BlockPos c = WK_C;
+		Selection armSel = util.select()
+			.position(arm);
+		Selection power = util.select()
+			.position(WK_COG_WHEEL)
+			.add(util.select()
+				.position(WK_MOTOR));
+
+		Vec3 armFace = util.vector()
+			.blockSurface(arm, Direction.WEST);
+		Vec3 aFace = util.vector()
+			.blockSurface(a, Direction.NORTH);
+		Vec3 bFace = util.vector()
+			.blockSurface(b, Direction.NORTH);
+		Vec3 cFace = util.vector()
+			.blockSurface(c, Direction.NORTH);
+
+		// —— 1. 全部登场 + 给 B 装钻石过滤 + 三个字母编号 + 任务原文 ——
+		scene.world()
+			.setKineticSpeed(power, RPM);
+		scene.world()
+			.setKineticSpeed(armSel, -RPM);
+		scene.world()
+			.showSection(util.select()
+				.position(a)
+				.add(armSel)
+				.add(power), Direction.DOWN);
+		scene.world()
+			.showSection(util.select()
+				.position(b), Direction.WEST);
+		scene.world()
+			.showSection(util.select()
+				.position(WK_B_BARREL), Direction.WEST);
+		scene.world()
+			.showSection(util.select()
+				.position(c), Direction.WEST);
+		scene.idle(5);
+		scene.world()
+			.showSection(util.select()
+				.position(WK_C_BARREL), Direction.WEST);
+		scene.idle(15);
+
+		say(scene, 30, 15, "A", aFace, PonderPalette.WHITE, false);
+		say(scene, 30, 15, "B", bFace, PonderPalette.OUTPUT, false);
+		say(scene, 30, 20, "C", cFace, PonderPalette.OUTPUT, false);
+
+		// B 的过滤：真的把钻石写进过滤槽（与 Create 自己的场景同一招：setFilterData + 过滤槽高亮）
+		scene.world()
+			.setFilterData(util.select()
+				.position(b), FunnelBlockEntity.class, diamond);
+		scene.overlay()
+			.showFilterSlotInput(util.vector()
+				.of(3.5, 2.6, 1.5), Direction.WEST, 70);
+		scene.overlay()
+			.showControls(bFace, Pointing.RIGHT, 50)
+			.rightClick()
+			.withItem(diamond);
+		scene.idle(60);
+
+		say(scene, 110, 110,
+			"Right now the arm's task is\nmain loop:\n1 take from A\n2 put into B\n3 put into C", armFace,
+			PonderPalette.WHITE, true);
+
+		// —— 2. 失败默认重试：A 上空，伸两次手 ——
+		reachEmptyTwice(scene, arm, a);
+		say(scene, 90, 100, "Some operations can fail - and by default the arm retries them", armFace,
+			PonderPalette.RED, true);
+		say(scene, 90, 100, "There is nothing on A, so it keeps retrying step 1, take from A", aFace,
+			PonderPalette.RED, false);
+
+		// —— 3. A 上放钻石：拿起、放进 B（B 有钻石过滤，收得下）——
+		placeItem(scene, a, diamond);
+		takeFrom(scene, arm, a, diamond, "", 0, WK_TICKS);
+		putInFunnel(scene, arm, b, WK_TICKS);
+
+		// —— 4. 第 3 条「放入C」：手是空的，一直重试 ——
+		say(scene, 85, 95, "Entries run in order, top to bottom", armFace, PonderPalette.WHITE, true);
+		reachEmptyTwice(scene, arm, c);
+		say(scene, 90, 100, "Now step 3, put into C - but the arm is empty, so it keeps retrying", cFace,
+			PonderPalette.RED, false);
+
+		// —— 5. 用铁锭右键臂：臂手上有了铁锭，接着把它倒进 C ——
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 45)
+			.rightClick()
+			.withItem(iron);
+		scene.idle(10);
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = iron.copy()));
+		scene.idle(15);
+		putInFunnel(scene, arm, c, WK_TICKS);
+		say(scene, 85, 95, "That was the last entry, so it goes back to step 1", armFace, PonderPalette.WHITE,
+			true);
+
+		// —— 6. A 上放铁锭：拿起来，可是 B 只要钻石 ——
+		placeItem(scene, a, iron);
+		takeFrom(scene, arm, a, iron, "", 0, WK_TICKS);
+		reachEmptyTwice(scene, arm, b);
+		say(scene, 95, 100, "Now step 2, put into B - but the held item does not match the filter, so it retries",
+			bFace, PonderPalette.RED, false);
+
+		// —— 7. 用钻石右键臂：换成钻石，B 就收下了 ——
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 45)
+			.rightClick()
+			.withItem(diamond);
+		scene.idle(10);
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = diamond.copy()));
+		scene.idle(15);
+		putInFunnel(scene, arm, b, WK_TICKS);
+
+		// —— 8. 改成带跳转的版本 ——
+		say(scene, 90, 100, "Both the success and the failure branch can be edited", armFace, PonderPalette.GREEN,
+			true);
+		say(scene, 130, 120,
+			"Let us change it:\nmain task:\n1 take from A\n2 put into B\n- on success jump to 4\n- on failure skip\n3 put into C",
+			armFace, PonderPalette.GREEN, false);
+
+		// —— 9. 钻石走一趟：第 2 条成功 -> 跳到 4（结束）——
+		placeItem(scene, a, diamond);
+		takeFrom(scene, arm, a, diamond, "", 0, WK_TICKS);
+		say(scene, 80, 90, "It matches B's filter, so it can go in", bFace, PonderPalette.GREEN, false);
+		putInFunnel(scene, arm, b, WK_TICKS);
+		say(scene, 100, 100,
+			"Step 2 succeeded, so it jumps to step 4 - the task ends, and the next run starts at step 1 again",
+			armFace, PonderPalette.GREEN, false);
+
+		// —— 10. 铁锭走一趟：第 2 条失败 -> 跳过 -> 第 3 条放进 C ——
+		placeItem(scene, a, iron);
+		takeFrom(scene, arm, a, iron, "", 0, WK_TICKS);
+		reachEmptyTwice(scene, arm, b);
+		say(scene, 100, 110, "The ingot cannot go into B, so a failure skips ahead to step 3, put into C", bFace,
+			PonderPalette.RED, false);
+		putInFunnel(scene, arm, c, WK_TICKS);
+
+		// —— 11. 收尾 ——
+		say(scene, 90, 100, "Skips and jumps are powerful - used right, they build quite complex flows", armFace,
+			PonderPalette.WHITE, true);
+		say(scene, 100, 110,
+			"Turn on auto-numbering in edit mode: jumps follow their targets when entries are added, removed or moved",
+			armFace, PonderPalette.WHITE, false);
+	}
+
+	/** 空手伸过去、缩回来，来回两趟 —— 画面上"一直重试"就是这个样子。 */
+	private static void reachEmptyTwice(CreateSceneBuilder scene, BlockPos arm, BlockPos target) {
+		for (int i = 0; i < 2; i++) {
+			scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, target), WK_TICKS));
+			scene.idle(WK_TICKS);
+			scene.addInstruction(new ArmSwingInstruction(arm, SequencedArmAngleTarget.RESTING, WK_TICKS));
+			scene.idle(WK_TICKS);
+		}
+	}
+
+	/** 在置物台上放一件。 */
+	private static void placeItem(CreateSceneBuilder scene, BlockPos where, ItemStack stack) {
+		scene.world()
+			.createItemOnBeltLike(where, Direction.SOUTH, stack.copy());
+		scene.idle(20);
+	}
+
+	/** 把手上那件倒进漏斗（漏斗翻盖动一下，物品被后面的桶接走）。 */
+	private static void putInFunnel(CreateSceneBuilder scene, BlockPos arm, BlockPos funnel, int ticks) {
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, funnel), ticks));
+		scene.idle(ticks);
+		scene.world()
+			.flapFunnel(funnel, false);
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = ItemStack.EMPTY));
 	}
 
 	/** 走到某一格（{@code held} 为空 = 空手过去，比如"伸手扑空"那一下）。 */

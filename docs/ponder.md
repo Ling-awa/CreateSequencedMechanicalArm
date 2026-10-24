@@ -10,7 +10,7 @@
 | `ArmSwingInstruction.java` | 逐 tick 把姿态灌进臂（思索里方块实体不 tick，不写这条臂就是一坨死铁） |
 | `ArmPonderSelfCheck.java` | 自检：注册 / 脚本能编译 / 文案键齐 / 结构 nbt 在位 |
 
-当前两个场景：`arm_basic`（「基本用法」，18 条文案）、`arm_example`（「生产精密构件示例」，11 条文案），注册顺序就是思索界面里的顺序。
+当前三个场景（注册顺序就是思索界面里的顺序）：`arm_basic`（「基本用法」，18 条）、`arm_example`（「生产精密构件示例」，11 条）、`arm_work`（「执行顺序与跳转」，17 条）。
 
 ---
 
@@ -187,14 +187,48 @@ scene.world().setKineticSpeed(armSel, -RPM);    // 臂与小齿轮啮合（修�
   立刻按**真实剩余数**把那一摞放回（`takeFrom(..., remaining, ...)`）；剩到 0 就不放回 ——
   这样"越来越薄 → 空台 → 扑空"是连贯的。
 
+## 六点六、场景三：执行顺序与跳转（`arm_work`）
+
+摆法来自你导出的 `run/schematics/arm_work.nbt`（NbtTool 解析）：
+
+| 位置 | 方块 | 作用 |
+|---|---|---|
+| `(2,1,2)` | 可编程动力臂 | 本体 |
+| `(2,1,3)` / `(2,2,3)` | 竖直轴小齿轮 / 朝下的创造马达 | **导出里没有，NbtTool 补的** |
+| `(0,1,2)` | 置物台 **A** | 取件口 |
+| `(3,2,1)` | 黄铜漏斗 **B**（朝西） | 带**钻石过滤**；后面接桶 `(4,2,1)` |
+| `(3,2,3)` | 黄铜漏斗 **C**（朝西） | 不过滤；后面接桶 `(4,2,3)` |
+
+**17 条文案的节拍**（`say` 顺序 = `text_N`）：
+
+1~3. 三个字母编号 **A / B / C**（各自指向对应方块）→ 4. 任务原文（多行）：
+「现在臂的任务是 / 主循环：/ 1 拿取A / 2 放入B / 3 放入C」
+→ 5. 部分操作会失败，默认失败后重试 → 6. A 上没有物品，会一直重试第 1 步
+→ 7. 表上的操作默认从上到下执行 → 8. 现在是第 3 步「放入C」，可臂是空的，一直重试
+→ 9. 这次执行完毕，回到第 1 步 → 10. 第 2 步「放入B」，但手上的物品不符合过滤，一直重试
+→ 11. 成功之后、失败之后的执行顺序都可以改 → 12. 改过的任务原文（多行，带「成功后跳转 4 / 失败后跳过」）
+→ 13. 钻石符合 B 的过滤 → 14. 第 2 步成功后跳到第 4 步（本次任务结束）
+→ 15. 铁锭放不进 B，失败后跳过，直接到第 3 步 → 16~17. 跳转/跳过的价值 + 自动更正序号。
+
+实现要点：
+
+- **多行文案可用**：ponder 的文本框会按 `\n` 拆行并在 180px 处自动换行
+  （`TextWindowElement:148-152`，渲染时逐行 `drawString`），所以"程序原文"直接写在一条文案里。
+- **B 的过滤是真的**：`scene.world().setFilterData(选择, FunnelBlockEntity.class, 钻石)`，
+  再 `showFilterSlotInput(...)` 把过滤槽点亮（与 Create 自己的漏斗场景同一招）。
+- **"一直重试"的演法**：`reachEmptyTwice(...)` —— 空手伸过去、缩回来、再来一趟。
+  臂手上有没有东西、能不能放，全靠 `heldItem` 与目标过滤，这里只演"走位"。
+- **右键臂给东西**：`showControls(...).rightClick().withItem(铁锭/钻石)` + 直接写 `heldItem`
+  （真机语义是"交换"，见前面手势表）。
+
 ⚠️ 删文案键的坑：`zh_cn.json` / `en_us.json` 里最后一条的**逗号**要一起去掉，否则整个文件不是合法 JSON，
 游戏会**静默**忽略它（表现成"所有文案都变成原始键名"）。删完跑一次自检就能看出来。
 
 ## 七、怎么验证
 
-- 客户端日志：`[selfcheck] 思索场景: OK（2 个场景已挂到动力臂，arm_basic 文案 18/18 齐，arm_example 文案 11/11 齐，结构 nbt 都在位）`；
+- 客户端日志：`[selfcheck] 思索场景: OK（3 个场景已挂到动力臂，arm_basic 18/18、arm_example 11/11、arm_work 17/17，结构 nbt 都在位）`；
 - 游戏内：鼠标放在动力臂物品上按住思索键（默认 `W`）；
-- 或直接开：`/ponder create_sequenced_mechanical_arm:arm_basic`、`/ponder create_sequenced_mechanical_arm:arm_example`；
+- 或直接开：`/ponder create_sequenced_mechanical_arm:arm_basic`、`/ponder create_sequenced_mechanical_arm:arm_example`、`/ponder create_sequenced_mechanical_arm:arm_work`；
 - 改了文案/脚本想立刻看：`/ponder reload`。
 
 ## 八、已知限制
