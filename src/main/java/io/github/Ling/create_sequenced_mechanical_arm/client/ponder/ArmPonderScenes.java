@@ -122,10 +122,16 @@ public class ArmPonderScenes {
 			.position(cog)
 			.add(util.select()
 				.position(motor));
-		// 转向：照着用户实机那份摆法里"已经取反过的马达"来。方向只是转的朝向，
-		// 臂的速度取的是 |转速|（1024/|rpm| tick 走完一次移动），所以正负不影响动作。
+		// 转向：**啮合的两只齿轮必须反向**（用户 2026-10-24 实测纠错：原来整组写同一个符号，
+		// 画面上臂底座那只齿轮与紧贴它的小齿轮同向转，那是错的）。
+		// 依据 Create 源码 {@code RotationPropagator:107-117}：两个小齿轮正交互相邻、同一条转轴 ⇒ 速度修正 -1；
+		// 而同轴相接（顶上的马达 ↔ 它下面那格齿轮）修正为 +1 ⇒ 同向。
+		// ⚠️ setKineticSpeed 对**整个选区**写同一个 Speed（{@code CreateSceneBuilder:228-236}），
+		// 所以必须分两次调，不能指望它自己按啮合关系算符号。
 		scene.world()
-			.setKineticSpeed(power.add(armSel), -RPM);
+			.setKineticSpeed(power, RPM); // 马达 + 小齿轮：同轴 ⇒ 同向
+		scene.world()
+			.setKineticSpeed(armSel, -RPM); // 臂与小齿轮啮合 ⇒ 反向
 		scene.world()
 			.showSection(power.add(armSel), Direction.DOWN);
 		scene.idle(10);
