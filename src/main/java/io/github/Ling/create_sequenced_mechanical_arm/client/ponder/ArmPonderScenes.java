@@ -50,7 +50,7 @@ public class ArmPonderScenes {
 	 * 多一条少一条都不会报错、只会安静地错位。本类的写法保证「一次 {@link #say} = 一个键」，
 	 * 所以这个数就是 {@code say(...)} 的调用次数，自检拿它盯两头（前 N 条必须在，第 N+1 条必须不在）。
 	 */
-	public static final int TEXT_COUNT = 20;
+	public static final int TEXT_COUNT = 18;
 
 	// ——— 摆法（与 docs/ponder.md 的图一致）———
 	public static final int PLATE_SIZE = 5;
@@ -116,35 +116,23 @@ public class ArmPonderScenes {
 		Selection armSel = util.select()
 			.position(arm);
 
-		// —— 1. 臂 + 齿轮 + 马达登场：先讲动力怎么接（和他的第一节第 1 条对应）——
+		// —— 1. 臂 + 齿轮 + 马达**一次**入场（用户口径：不要"臂先单独进一次"；
+		//      不展开应力，只讲动力是经齿轮传进来的）——
+		Selection power = util.select()
+			.position(cog)
+			.add(util.select()
+				.position(motor));
+		// 转向：照着用户实机那份摆法里"已经取反过的马达"来。方向只是转的朝向，
+		// 臂的速度取的是 |转速|（1024/|rpm| tick 走完一次移动），所以正负不影响动作。
 		scene.world()
-			.showSection(armSel, Direction.DOWN);
-		scene.idle(10);
-		say(scene, 70, 80, "A programmable arm works like the mechanical arm, and takes its rotation the same way", armFace,
-			PonderPalette.WHITE, true);
-
+			.setKineticSpeed(power.add(armSel), -RPM);
 		scene.world()
-			.showSection(util.select()
-				.position(cog), Direction.DOWN);
+			.showSection(power.add(armSel), Direction.DOWN);
 		scene.idle(10);
-		say(scene, 70, 80, "A small cogwheel with a vertical axis, placed right next to it, is enough to drive it",
+		say(scene, 80, 90, "Like the mechanical arm, rotation comes in through the cogwheel",
 			util.vector()
 				.topOf(cog),
-			PonderPalette.WHITE, false);
-
-		scene.world()
-			.showSection(util.select()
-				.position(motor), Direction.UP);
-		scene.idle(10);
-		scene.world()
-			.setKineticSpeed(util.select()
-				.fromTo(cog, motor)
-				.add(armSel), RPM);
-		scene.idle(10);
-		say(scene, 80, 90, "The cogwheel needs input of its own: a motor sits right on top of it",
-			util.vector()
-				.blockSurface(motor, Direction.NORTH),
-			PonderPalette.WHITE, false);
+			PonderPalette.WHITE, true);
 
 		// —— 2. 齿轮、马达退场：接下来只讲臂本身与操作表 ——
 		scene.world()
