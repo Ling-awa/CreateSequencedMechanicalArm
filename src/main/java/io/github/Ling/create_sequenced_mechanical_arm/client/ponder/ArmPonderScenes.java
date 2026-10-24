@@ -9,16 +9,20 @@ import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmR
 import net.createmod.catnip.math.Pointing;
 import net.createmod.ponder.api.PonderPalette;
 import net.createmod.ponder.api.element.TextElementBuilder;
+import net.createmod.ponder.api.scene.PonderStoryBoard;
 import net.createmod.ponder.api.scene.SceneBuilder;
 import net.createmod.ponder.api.scene.SceneBuildingUtil;
 import net.createmod.ponder.api.scene.Selection;
 import net.createmod.ponder.foundation.PonderScene;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -40,17 +44,25 @@ import java.util.function.Consumer;
  */
 public class ArmPonderScenes {
 
-	/** 场景 id。**同时**是 {@code assets/<modid>/ponder/<id>.nbt} 的文件名和文案键的中段，三处必须一致。 */
-	public static final String SCENE_ID = "arm_basic";
+	/** 场景一 id：「基本用法」。**同时**是 {@code assets/<modid>/ponder/<id>.nbt} 的文件名和文案键的中段。 */
+	public static final String BASIC_ID = "arm_basic";
+	/** 场景二 id：「生产精密构件示例」。同样三处一致（nbt 文件名 / 注册名 / title 的第一参数）。 */
+	public static final String EXAMPLE_ID = "arm_example";
 
 	/**
-	 * 本场景会用到几条文案（{@code text_1 .. text_N}）。
+	 * 一个场景的三件套：id、文案条数、脚本。
 	 *
-	 * <p>文案键的编号是 {@code showText().text()} 的**调用顺序**自增（ponder {@code PonderScene:404-417}），
-	 * 多一条少一条都不会报错、只会安静地错位。本类的写法保证「一次 {@link #say} = 一个键」，
-	 * 所以这个数就是 {@code say(...)} 的调用次数，自检拿它盯两头（前 N 条必须在，第 N+1 条必须不在）。
+	 * <p><b>为什么把"文案条数"放在这里</b>：文案键的编号是 {@code showText().text()} 的调用顺序自增
+	 * （ponder {@code PonderScene:404-417}），多一条少一条都不报错、只会安静错位。本类的写法保证
+	 * 「一次 {@link #say} = 一个键」，所以这个数就是该场景里 {@code say(...)} 的调用次数；
+	 * 注册与自检都从这张表读，不会出现"注册了三个、自检只查到一个"。
 	 */
-	public static final int TEXT_COUNT = 18;
+	public record SceneEntry(String id, int textCount, PonderStoryBoard board) {}
+
+	/** 场景清单（注册顺序 = 思索界面里的顺序）。 */
+	public static final List<SceneEntry> SCENES = List.of(
+		new SceneEntry(BASIC_ID, 18, ArmPonderScenes::basic),
+		new SceneEntry(EXAMPLE_ID, 20, ArmPonderScenes::example));
 
 	// ——— 摆法（与 docs/ponder.md 的图一致）———
 	public static final int PLATE_SIZE = 5;
@@ -81,14 +93,38 @@ public class ArmPonderScenes {
 	/** 场景里演示的转速。32 转/分 ⇒ 一次移动 1024 / 32 = 32 tick。 */
 	public static final int RPM = 32;
 
+	// ——— 场景二「生产精密构件」的摆法（来自 run/schematics/arm_example.nbt，已用 NbtTool 解析确认）———
+	/** 臂：(2,1,2)。 */
+	public static final BlockPos EX_ARM = new BlockPos(2, 1, 2);
+	/** 64 金板：(1,1,0)。 */
+	public static final BlockPos EX_GOLD = new BlockPos(1, 1, 0);
+	/** 64 小齿轮：(0,1,1)。 */
+	public static final BlockPos EX_COG = new BlockPos(0, 1, 1);
+	/** 64 大齿轮：(0,1,2)。 */
+	public static final BlockPos EX_LARGE_COG = new BlockPos(0, 1, 2);
+	/** 64 铁粒：(0,1,3)。 */
+	public static final BlockPos EX_NUGGET = new BlockPos(0, 1, 3);
+	/** 加工位：(2,1,0)。 */
+	public static final BlockPos EX_ASSEMBLY = new BlockPos(2, 1, 0);
+	/** 漏斗：(3,2,0)，朝西插进桶里。 */
+	public static final BlockPos EX_FUNNEL = new BlockPos(3, 2, 0);
+	/** 接产物的桶：(4,2,0)。 */
+	public static final BlockPos EX_BARREL = new BlockPos(4, 2, 0);
+	/** 动力：竖直轴小齿轮 (2,1,3) + 朝下的创造马达 (2,2,3)（这份 nbt 里由 NbtTool 补进去的）。 */
+	public static final BlockPos EX_COG_WHEEL = new BlockPos(2, 1, 3);
+	public static final BlockPos EX_MOTOR = new BlockPos(2, 2, 3);
+
 	/** 一次摆动花几 tick。真机是 {@code 1024 / |转速|}（32 转/分 ⇒ 32 tick），这里取同一个数。 */
 	private static final int SWING_TICKS = 32;
+
+	/** 场景二节奏更紧，摆得短一点（同样的动作，只是演得快）。 */
+	private static final int EX_SWING = 18;
 
 	private ArmPonderScenes() {}
 
 	public static void basic(SceneBuilder builder, SceneBuildingUtil util) {
 		CreateSceneBuilder scene = new CreateSceneBuilder(builder);
-		scene.title(SCENE_ID, "The basics of a programmable mechanical arm");
+		scene.title(BASIC_ID, "The basics of a programmable mechanical arm");
 		scene.configureBasePlate(0, 0, PLATE_SIZE);
 		scene.showBasePlate();
 		scene.idle(20);
@@ -323,7 +359,270 @@ public class ArmPonderScenes {
 	}
 
 	/**
-	 * 一条文案：<b>一次调用 = 一个 {@code text_N} 键</b>（{@link #TEXT_COUNT} 就是按这个数的调用次数）。
+	 * 场景二：「生产精密构件示例」。
+	 *
+	 * <p>要讲的是**怎么设计生产**：先中键定原点、建两个任务、把「取出 / 放入 / 调用」录进去、导入臂，
+	 * 然后看它一轮一轮地干，直到料尽。
+	 *
+	 * <p><b>为什么"新建任务 / 插一条调用"只能靠文案</b>：思索没法打开编辑器界面（那是真 GUI），
+	 * 所以这两步用文本框说，其余每一步都配一个"对着哪一格右键"的操作框 + 目标高亮。
+	 *
+	 * <p><b>配方</b>（Create 的灌注/序列组装）：金板为底，小齿轮 → 大齿轮 → 铁粒 为一轮，共 5 轮，
+	 * 产出 1 个精密构件。中间产物在游戏里是 {@code create:incomplete_precision_mechanism}，
+	 * 这里只在第一次装件时演示它一次，之后不再重画（同一件物品在 NBT 里继续演化）。
+	 */
+	public static void example(SceneBuilder builder, SceneBuildingUtil util) {
+		CreateSceneBuilder scene = new CreateSceneBuilder(builder);
+		scene.title(EXAMPLE_ID, "Example: producing precision mechanisms");
+		scene.configureBasePlate(0, 0, PLATE_SIZE);
+		scene.showBasePlate();
+		scene.idle(20);
+
+		ItemStack card = SequencedArmRegistration.OPERATION_TABLE.get()
+			.getDefaultInstance();
+		ItemStack gold = createItem("create:golden_sheet");
+		ItemStack cog = createItem("create:cogwheel");
+		ItemStack largeCog = createItem("create:large_cogwheel");
+		ItemStack nugget = createItem("minecraft:iron_nugget");
+		ItemStack incomplete = createItem("create:incomplete_precision_mechanism");
+		ItemStack product = createItem("create:precision_mechanism");
+
+		BlockPos arm = EX_ARM;
+		BlockPos goldDepot = EX_GOLD;
+		BlockPos cogDepot = EX_COG;
+		BlockPos largeDepot = EX_LARGE_COG;
+		BlockPos nuggetDepot = EX_NUGGET;
+		BlockPos assembly = EX_ASSEMBLY;
+		BlockPos funnel = EX_FUNNEL;
+		BlockPos barrel = EX_BARREL;
+
+		Vec3 armFace = util.vector()
+			.blockSurface(arm, Direction.WEST);
+		Vec3 goldFace = util.vector()
+			.blockSurface(goldDepot, Direction.NORTH);
+		Vec3 cogFace = util.vector()
+			.blockSurface(cogDepot, Direction.NORTH);
+		Vec3 largeFace = util.vector()
+			.blockSurface(largeDepot, Direction.NORTH);
+		Vec3 nuggetFace = util.vector()
+			.blockSurface(nuggetDepot, Direction.NORTH);
+		Vec3 assemblyFace = util.vector()
+			.blockSurface(assembly, Direction.NORTH);
+		Vec3 funnelFace = util.vector()
+			.blockSurface(funnel, Direction.NORTH);
+		Selection armSel = util.select()
+			.position(arm);
+
+		// 0) 工作单元登场：三个料台 + 金板台 + 加工位 + 臂 + 动力，然后漏斗与桶
+		Selection power = util.select()
+			.position(EX_COG_WHEEL)
+			.add(util.select()
+				.position(EX_MOTOR));
+		// 转向照第一节的规矩：马达与小齿轮同轴（同向）、臂与齿轮啮合（反向）
+		scene.world()
+			.setKineticSpeed(power, RPM);
+		scene.world()
+			.setKineticSpeed(armSel, -RPM);
+		scene.world()
+			.showSection(util.select()
+				.fromTo(cogDepot, nuggetDepot)
+				.add(util.select()
+					.position(goldDepot))
+				.add(util.select()
+					.position(assembly))
+				.add(armSel)
+				.add(power), Direction.DOWN);
+		scene.world()
+			.showSection(util.select()
+				.position(funnel), Direction.WEST);
+		scene.idle(5);
+		scene.world()
+			.showSection(util.select()
+				.position(barrel), Direction.WEST);
+		scene.idle(10);
+		say(scene, 80, 90, "This one turns gold sheets into precision mechanisms", armFace, PonderPalette.WHITE, true);
+
+		// 1) 原点（与第一节同一条规矩）
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 45)
+			.showing(PonderGestures.middleClick())
+			.withItem(card);
+		scene.idle(7);
+		scene.overlay()
+			.showOutline(PonderPalette.INPUT, new Object(), armSel, 80);
+		say(scene, 80, 90, "Same rule as before: middle-click the arm first, to put the origin on it", armFace,
+			PonderPalette.INPUT, true);
+
+		// 2) 两个任务（编辑器界面在思索里打不开，只能用文字说）
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 45)
+			.rightClick()
+			.whileSneaking()
+			.withItem(card);
+		say(scene, 85, 95, "Sneak and right-click into edit mode, and make two tasks: main loop, and assemble",
+			armFace, PonderPalette.WHITE, true);
+
+		// 3) 任务一第 1 条：取出金板
+		scene.overlay()
+			.showOutline(PonderPalette.OUTPUT, new Object(), util.select()
+				.position(goldDepot), 70);
+		scene.overlay()
+			.showControls(goldFace, Pointing.RIGHT, 40)
+			.rightClick()
+			.withItem(card);
+		say(scene, 80, 90, "Entry 1 of the main loop: take a gold sheet", goldFace, PonderPalette.OUTPUT, true);
+
+		// 4) 任务一第 2 条：放入加工位
+		scene.overlay()
+			.showOutline(PonderPalette.OUTPUT, new Object(), util.select()
+				.position(assembly), 70);
+		scene.overlay()
+			.showControls(assemblyFace, Pointing.RIGHT, 40)
+			.rightClick()
+			.withItem(card);
+		say(scene, 80, 90, "Entry 2: put it down on the assembly depot", assemblyFace, PonderPalette.OUTPUT, true);
+
+		// 5) 插一条「调用」：任务二 ×5
+		say(scene, 90, 100, "Insert a call right after entry 2: target task assemble, times 5", assemblyFace,
+			PonderPalette.GREEN, true);
+
+		// 6) 任务一第 3、4 条：取出成品 -> 放进漏斗
+		scene.overlay()
+			.showControls(assemblyFace, Pointing.RIGHT, 40)
+			.rightClick()
+			.withItem(card);
+		say(scene, 80, 90, "Entry 3: take the finished piece back off the assembly depot", assemblyFace,
+			PonderPalette.OUTPUT, true);
+		scene.overlay()
+			.showOutline(PonderPalette.OUTPUT, new Object(), util.select()
+				.position(funnel), 70);
+		scene.overlay()
+			.showControls(funnelFace, Pointing.RIGHT, 40)
+			.rightClick()
+			.withItem(card);
+		say(scene, 85, 95, "Entry 4: drop it into the funnel - the funnel feeds the barrel", funnelFace,
+			PonderPalette.OUTPUT, true);
+
+		// 7) 任务二：三对「取出 + 组装」
+		scene.overlay()
+			.showOutline(PonderPalette.OUTPUT, new Object(), util.select()
+				.fromTo(cogDepot, nuggetDepot), 90);
+		say(scene, 90, 100, "Switch to task assemble: a cogwheel, a large cogwheel and an iron nugget, each taken and deployed",
+			cogFace, PonderPalette.WHITE, true);
+		say(scene, 90, 100, "Deploy means pressing the held part onto whatever sits on the assembly depot - that is the recipe",
+			assemblyFace, PonderPalette.GREEN, false);
+
+		// 8) 导入
+		scene.overlay()
+			.showControls(armFace, Pointing.RIGHT, 50)
+			.rightClick()
+			.withItem(card);
+		scene.idle(7);
+		scene.overlay()
+			.showOutline(PonderPalette.GREEN, new Object(), armSel, 70);
+		say(scene, 80, 90, "Six entries done, so import it: right-click the arm with the table", armFace,
+			PonderPalette.GREEN, true);
+
+		// 到这里"该怎么设计"就讲完了（用户口径：判定思索结束，玩家可以关掉、也可以点下一个）。
+		// markAsFinished 只做一件事：让界面上的「下一个」提前闪一下；后面的动画照样继续播。
+		scene.markAsFinished();
+
+		// 9) 开跑：金板 -> 加工位
+		scene.world()
+			.createItemOnBeltLike(goldDepot, Direction.SOUTH, gold);
+		scene.idle(20);
+		say(scene, 70, 80, "Off it goes: a gold sheet shows up on the depot, and the arm comes for it", goldFace,
+			PonderPalette.INPUT, false);
+		pickUp(scene, arm, goldDepot, gold);
+		say(scene, 70, 80, "Down onto the assembly depot it goes", assemblyFace, PonderPalette.OUTPUT, false);
+		putDown(scene, arm, assembly, gold);
+
+		// 10) 任务二第 1 轮：小齿轮 / 大齿轮 / 铁粒
+		scene.world()
+			.createItemOnBeltLike(cogDepot, Direction.SOUTH, cog);
+		scene.idle(15);
+		say(scene, 70, 80, "The call fires: a cogwheel first", cogFace, PonderPalette.GREEN, true);
+		pickUp(scene, arm, cogDepot, cog);
+		deploy(scene, arm, assembly, incomplete);
+
+		scene.world()
+			.createItemOnBeltLike(largeDepot, Direction.SOUTH, largeCog);
+		scene.idle(15);
+		say(scene, 70, 80, "Then a large cogwheel", largeFace, PonderPalette.OUTPUT, false);
+		pickUp(scene, arm, largeDepot, largeCog);
+		deploy(scene, arm, assembly, ItemStack.EMPTY);
+
+		scene.world()
+			.createItemOnBeltLike(nuggetDepot, Direction.SOUTH, nugget);
+		scene.idle(15);
+		say(scene, 70, 80, "And an iron nugget - that is one round of three parts", nuggetFace, PonderPalette.OUTPUT,
+			false);
+		pickUp(scene, arm, nuggetDepot, nugget);
+		deploy(scene, arm, assembly, ItemStack.EMPTY);
+
+		// 11) 5 轮之后成品
+		scene.world()
+			.removeItemsFromBelt(assembly);
+		scene.world()
+			.createItemOnBeltLike(assembly, Direction.UP, product);
+		scene.idle(10);
+		say(scene, 85, 95, "Five rounds like that and the piece on the assembly depot is a precision mechanism",
+			assemblyFace, PonderPalette.GREEN, true);
+
+		// 12) 取出成品 -> 漏斗
+		pickUp(scene, arm, assembly, product);
+		putDown(scene, arm, funnel, product);
+		say(scene, 80, 90, "Take it out and drop it into the funnel", funnelFace, PonderPalette.OUTPUT, false);
+
+		// 13) 回到开头，然后料尽
+		say(scene, 75, 85, "Then the main loop starts over for the next sheet", goldFace, PonderPalette.WHITE, false);
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, goldDepot), EX_SWING));
+		scene.idle(EX_SWING);
+		scene.idle(10);
+		say(scene, 90, 100, "Out of material: this take finds nothing, so the arm just waits there - that is where it stops",
+			goldFace, PonderPalette.RED, true);
+	}
+
+	/** 走到料台、把那件取走（并挂到爪子上）。 */
+	private static void pickUp(CreateSceneBuilder scene, BlockPos arm, BlockPos from, ItemStack stack) {
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, from), EX_SWING));
+		scene.idle(EX_SWING);
+		scene.world()
+			.removeItemsFromBelt(from);
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = stack.copy()));
+	}
+
+	/** 走到目标、放下手上那件（{@code display} 为空 = 只清爪子，不在目标上生成东西）。 */
+	private static void putDown(CreateSceneBuilder scene, BlockPos arm, BlockPos to, ItemStack display) {
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, to), EX_SWING));
+		scene.idle(EX_SWING);
+		if (!display.isEmpty())
+			scene.world()
+				.createItemOnBeltLike(to, Direction.UP, display);
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = ItemStack.EMPTY));
+	}
+
+	/** 「组装」：手上那件压到加工位上（{@code display} 非空时把加工位那件换成它）。 */
+	private static void deploy(CreateSceneBuilder scene, BlockPos arm, BlockPos assembly, ItemStack display) {
+		scene.addInstruction(new ArmSwingInstruction(arm, depotPose(arm, assembly), EX_SWING));
+		scene.idle(EX_SWING);
+		scene.addInstruction(s -> withArm(s, arm, be -> be.heldItem = ItemStack.EMPTY));
+		if (!display.isEmpty()) {
+			scene.world()
+				.removeItemsFromBelt(assembly);
+			scene.world()
+				.createItemOnBeltLike(assembly, Direction.UP, display);
+		}
+	}
+
+	/** 按 id 取一件物品（{@code create:xxx} 或 {@code minecraft:xxx}）；取不到就是空气，思索里不会因此崩。 */
+	private static ItemStack createItem(String id) {
+		ResourceLocation key = ResourceLocation.parse(id);
+		return new ItemStack(BuiltInRegistries.ITEM.get(key));
+	}
+
+	/**
+	 * 一条文案：<b>一次调用 = 一个 {@code text_N} 键</b>（{@link SceneEntry#textCount} 就是按这个数的调用次数）。
 	 *
 	 * @param show     显示多少 tick
 	 * @param hold     显示完之后再等多少 tick（让观众看完）

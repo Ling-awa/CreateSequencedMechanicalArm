@@ -27,9 +27,11 @@ public class ArmPonderPlugin implements PonderPlugin {
 
 	@Override
 	public void registerScenes(PonderSceneRegistrationHelper<ResourceLocation> helper) {
-		// "arm_basic" 会被解析成 <modid>:arm_basic，再去找
-		// assets/<modid>/ponder/arm_basic.nbt（ponder PonderSceneRegistry:128-138）
-		helper.forComponents(SequencedArmRegistration.SEQUENCED_ARM_ITEM.getId())
-			.addStoryBoard(ArmPonderScenes.SCENE_ID, ArmPonderScenes::basic);
+		// "arm_basic" / "arm_example" 会被解析成 <modid>:<id>，再去找
+		// assets/<modid>/ponder/<id>.nbt（ponder PonderSceneRegistry:128-138）
+		ResourceLocation item = SequencedArmRegistration.SEQUENCED_ARM_ITEM.getId();
+		for (ArmPonderScenes.SceneEntry entry : ArmPonderScenes.SCENES)
+			helper.forComponents(item)
+				.addStoryBoard(entry.id(), entry.board());
 	}
 }

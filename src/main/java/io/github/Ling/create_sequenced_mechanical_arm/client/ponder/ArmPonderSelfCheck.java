@@ -44,65 +44,80 @@ public final class ArmPonderSelfCheck {
 			.doScenesExistForId(item))
 			problems.add("动力臂物品上没挂场景（插件没注册上？）");
 
-		StoryBoardEntry entry = findEntry(item);
-		if (entry == null) {
-			problems.add("注册表里找不到 " + item);
-		} else {
-			checkScene(entry, problems, notes);
-		}
+		// 逐个场景查：注册 / 脚本能编译 / 文案键齐 + 条数不漂 / 结构 nbt 在位。
+		// 清单来自 ArmPonderScenes.SCENES（注册与自检读同一张表），不会出现"注册了三个、只查了一个"。
+		int schematicMissing = 0;
+		for (ArmPonderScenes.SceneEntry expected : ArmPonderScenes.SCENES) {
+			StoryBoardEntry entry = findEntry(item, expected.id());
+			if (entry == null) {
+				problems.add("注册表里找不到 " + expected.id());
+				continue;
+			}
+			checkScene(expected, entry, problems, notes);
 
-		// 结构文件：位置由 PonderSceneRegistry:128-138 写死为 assets/<ns>/ponder/<path>.nbt
-		ResourceLocation schematic = ResourceLocation.fromNamespaceAndPath(Create_sequenced_mechanical_arm.MODID,
-			"ponder/" + ArmPonderScenes.SCENE_ID + ".nbt");
-		// 缺结构**不算红**：那份 .nbt 是要在游戏里框选导出的作者资产，没放之前场景只是空的。
-		// 但必须写进这条日志，否则"空场景"和"场景坏了"在界面上长得一模一样。
-		String schematicNote = hasResource(mc, schematic) ? "结构 nbt 在位"
-			: "结构 nbt 待补（" + schematic + "，照 docs/ponder.md 导出）";
+			// 结构文件：位置由 PonderSceneRegistry:128-138 写死为 assets/<ns>/ponder/<path>.nbt
+			ResourceLocation schematic = ResourceLocation.fromNamespaceAndPath(
+				Create_sequenced_mechanical_arm.MODID, "ponder/" + expected.id() + ".nbt");
+			// 缺结构**不算红**：那份 .nbt 是要在游戏里框选导出的作者资产，没放之前场景只是空的。
+			// 但必须写进这条日志，否则"空场景"和"场景坏了"在界面上长得一模一样。
+			if (!hasResource(mc, schematic)) {
+				schematicMissing++;
+				notes.add(expected.id() + " 的结构待补（" + schematic + "）");
+			}
+		}
+		if (schematicMissing == 0)
+			notes.add("结构 nbt 都在位");
 
 		if (!problems.isEmpty())
-			return String.join("；", problems) + "；" + schematicNote;
-		return "OK（" + ArmPonderScenes.SCENE_ID + " 已挂到动力臂，" + String.join("，", notes) + "，" + schematicNote + "）";
+			return String.join("；", problems) + "；" + String.join("，", notes);
+		return "OK（" + ArmPonderScenes.SCENES.size() + " 个场景已挂到动力臂，" + String.join("，", notes) + "）";
 	}
 
-	private static StoryBoardEntry findEntry(ResourceLocation item) {
+	private static StoryBoardEntry findEntry(ResourceLocation item, String sceneId) {
 		for (Map.Entry<ResourceLocation, StoryBoardEntry> registered : PonderIndex.getSceneAccess()
 			.getRegisteredEntries()) {
-			if (registered.getValue()
-				.getComponent()
-				.equals(item))
-				return registered.getValue();
+			StoryBoardEntry entry = registered.getValue();
+			// 同一件物品挂着多个场景，所以按**结构路径**（= 场景 id）区分，不能只看 component
+			if (entry.getComponent()
+				.equals(item)
+				&& entry.getSchematicLocation()
+					.getPath()
+					.equals(sceneId))
+				return entry;
 		}
 		return null;
 	}
 
 	/** 编译一遍场景（world = null），逐条核对文案键，并盯住"文案条数漂移"。 */
-	private static void checkScene(StoryBoardEntry entry, List<String> problems, List<String> notes) {
-		String prefix = Create_sequenced_mechanical_arm.MODID + ".ponder." + ArmPonderScenes.SCENE_ID + ".";
+	private static void checkScene(ArmPonderScenes.SceneEntry expected, StoryBoardEntry entry, List<String> problems,
+		List<String> notes) {
+		String prefix = Create_sequenced_mechanical_arm.MODID + ".ponder." + expected.id() + ".";
 		PonderScene scene;
 		try {
 			scene = PonderSceneRegistry.compileScene(new PonderLocalization(), entry, null);
 		} catch (Throwable t) {
 			// 不往上抛：一条坏的场景不该把后面几条自检一起吞掉
-			problems.add("脚本编译抛异常（" + t + "）");
+			problems.add(expected.id() + " 脚本编译抛异常（" + t + "）");
 			return;
 		}
 
 		if (isMissing(scene.getString("header"), prefix + "header"))
-			problems.add("标题文案缺失 " + prefix + "header");
+			problems.add(expected.id() + " 标题文案缺失 " + prefix + "header");
 
 		int present = 0;
-		for (int i = 1; i <= ArmPonderScenes.TEXT_COUNT; i++) {
+		for (int i = 1; i <= expected.textCount(); i++) {
 			String key = "text_" + i;
 			if (isMissing(scene.getString(key), prefix + key))
 				problems.add("文案缺失 " + prefix + key);
 			else
 				present++;
 		}
-		String nextKey = "text_" + (ArmPonderScenes.TEXT_COUNT + 1);
+		String nextKey = "text_" + (expected.textCount() + 1);
 		if (!isMissing(scene.getString(nextKey), prefix + nextKey))
-			problems.add("脚本里的文案比 TEXT_COUNT 多（text_" + (ArmPonderScenes.TEXT_COUNT + 1) + " 已被占用），把 TEXT_COUNT 加一");
+			problems.add(expected.id() + " 的文案比登记的 " + expected.textCount() + " 多（" + nextKey
+				+ " 已被占用），把 SCENES 里的条数加一");
 
-		notes.add("文案 " + present + "/" + ArmPonderScenes.TEXT_COUNT + " 齐");
+		notes.add(expected.id() + " 文案 " + present + "/" + expected.textCount() + " 齐");
 	}
 
 	/** 缺键的判据：I18n 把键原样吐回来，或编辑模式下吐 MISSING_SPECIFIC。 */
