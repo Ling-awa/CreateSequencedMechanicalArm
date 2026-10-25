@@ -361,6 +361,19 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 	private static final int USE_SNEAK_X = FIELD_X + USE_COORD_W + 2;
 	private static final int USE_FACE_X = USE_SNEAK_X + USE_SNEAK_W + 2;
 	/**
+	 * 「卸货」第二行的两格：**坐标 + 卸货模式**。
+	 *
+	 * <p>用户 2026-10-24：「把卸货模式改到这个界面来。基础属性都放在这个界面，保持一致性，
+	 * 然后基础内容都要图二的卡片上」 —— 所以它跟「个数」一样是**基础内容**：
+	 * 编辑在「编辑操作」这个界面的第二行，显示在卡片第一行，**不是**属性胶囊。
+	 *
+	 * <p>几何：整行仍是 {@code 77..197}（{@link #FIELD_X} + {@link #FIELD_W}），
+	 * 模式框靠右 56px（「尽可能多」4 个汉字 ≈ 36px + 边距），坐标框吃掉左边剩下的 62px。
+	 */
+	private static final int UNLOAD_MODE_W = 56;
+	private static final int UNLOAD_COORD_W = FIELD_W - UNLOAD_MODE_W - 2;
+	private static final int UNLOAD_MODE_X = FIELD_X + UNLOAD_COORD_W + 2;
+	/**
 	 * 「收存」第二行的两个控件：它**没有坐标**，所以两个框直接铺满整行 ——
 	 * 模式框 {@code 77..133}（56）＋ 2 ＋ 数值框 {@code 135..197}（62）。
 	 *
@@ -2514,12 +2527,10 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		//   反证：把任意一支加回来 ⇒ 属性选择框里会多出「个数」/「距离」，
 		//   而卡片第一行同时也在写它们 ⇒ checkPropTable 那条"属性表里不许有它们"立刻变红。
 		switch (entry.op) {
-			case UNLOAD -> {
-				// 卸货模式（用户 2026-10-24：**数量设置取消**，只留「尽可能多 / 全部」两档）
-				props.add(enumProp(tr("entry.unload_mode"), tr("hint.entry_unload_mode"),
-					ArmEntryText.unloadModeText(entry), UnloadMode.values(), UnloadMode.AS_MUCH,
-					() -> entry.unloadMode, v -> entry.unloadMode = v));
-			}
+			// ⚠️ 「卸货模式」**不在属性表里**（用户 2026-10-24：它和个数一样是**基础内容** ——
+			//   编辑在「编辑操作」那个界面的第二行、显示在卡片第一行，见 buildBaseControls）。
+			//   反证：把 enumProp(entry.unload_mode) 加回这里 ⇒ checkPropTable 里
+			//   "卸货的属性表里不该有卸货模式" 那条立刻变红。
 			case CALL -> {
 				props.add(intProp(tr("entry.call_repeat"), tr("hint.entry_call_repeat"),
 					ArmEntryText.callRepeatText(entry), 1, ArmProgramEntry.CALL_REPEAT_INFINITE,
@@ -3745,6 +3756,26 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 					coordsField(FIELD_X_FILTER + FILTER_SRC_W + 2, ROW2_Y, FILTER_COORD_W, entry,
 						tr("hint.entry_filter_coords"));
 				}
+			}
+			// 卸货：**坐标 + 卸货模式**。模式不是属性胶囊，而是这一行的第二格
+			//（用户 2026-10-24："把卸货模式改到这个界面来……基础内容都要在卡片上"）——
+			// 与「个数」同一档：改它就是改这一条的基础内容，卡片第一行立刻跟着变。
+			//
+			// 反证：把这一支删掉（掉进 default 的 needsTarget 分支）⇒ 这一行只剩坐标、
+			// 模式框消失，checkPropTable 里 `case UNLOAD -> 2` 立刻报"应当是 2、实际 1"。
+			case UNLOAD -> {
+				coordsField(FIELD_X, ROW2_Y, UNLOAD_COORD_W, entry, tr("hint.entry_coords"));
+				inlinePicker(UNLOAD_MODE_X, UNLOAD_MODE_W, tr("entry.unload_mode"), tr("hint.entry_unload_mode"),
+					labels(UnloadMode.values()), entry.unloadMode.ordinal(), i -> {
+						UnloadMode picked = UnloadMode.values()[Mth.clamp(i, 0, UnloadMode.values().length - 1)];
+						if (entry.unloadMode == picked)
+							return;
+						pushUndo();
+						entry.unloadMode = picked;
+						dirty = true;
+						// 卡片第一行写着模式（见 ArmEntryText.suffix），所以要重排
+						rebuildPending = true;
+					});
 			}
 			default -> {
 				// 走到这里的都是"需要坐标"的动作：坐标（+ 左右键才有朝向）
@@ -6414,9 +6445,10 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		String success = tr("entry.on_success").getString();
 		String failure = tr("entry.on_failure").getString();
 		String faceName = tr("entry.face").getString();
-		// 两个"已经升级成基础内容"的旧属性名：属性表里再出现它们就是改回去了
+		// 三个"已经升级成基础内容"的旧属性名：属性表里再出现它们就是改回去了
 		String countName = tr("entry.count").getString();
 		String rangeName = tr("entry.signal_range").getString();
+		String modeName = tr("entry.unload_mode").getString();
 		boolean sawWait = false;
 		boolean sawFace = false;
 		boolean sawRetryWindow = false;
@@ -6485,6 +6517,8 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 				// 收发信号：模式 + 距离（接收）/ 数值 + 单位（发送通电）/ 什么都没有（中断）
 				case SIGNAL -> entry.hasSignalDuration() ? 3 : entry.isSignalReceive() ? 2 : 1;
 				case CALL, THROW -> 1;
+				// 卸货：坐标 + **卸货模式**（用户 2026-10-24：模式是基础内容，跟个数同一档）
+				case UNLOAD -> 2;
 				case BREAK -> 0;
 				// 过滤：手持 = **只有**"过滤位置"= 1；容器 = 位置 + 坐标 = 2
 				//（用户第四十三轮：容器模式**不要朝向** —— 读容器与方位无关）。
@@ -6501,6 +6535,10 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 				return entry.op + " 的属性表里不该有「个数」（它是基础内容，见 buildBaseControls）";
 			if (entry.op == OperationType.SIGNAL && names.contains(rangeName))
 				return "收发信号 的属性表里不该有「距离」（它是基础内容，见 buildBaseControls）";
+			// ★ 同理：「卸货模式」也不是属性（用户 2026-10-24）。它在编辑器第二行 + 卡片第一行，
+			//   属性表里再出现就等于同一个值说两遍。反证：把 entryProps 里那一支加回来 ⇒ 立刻红。
+			if (entry.op == OperationType.UNLOAD && names.contains(modeName))
+				return "卸货 的属性表里不该有「卸货模式」（它是基础内容，见 buildBaseControls）";
 			// 「失败后」的编辑器：会重试的 4 个控件（去向/落点/时限/单位），只有硬失败的 2 个
 			for (Prop prop : entryProps(entry)) {
 				if (!prop.name.getString()

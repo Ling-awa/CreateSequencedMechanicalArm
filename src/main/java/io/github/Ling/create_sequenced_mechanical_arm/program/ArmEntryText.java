@@ -42,7 +42,8 @@ public final class ArmEntryText {
 	 *
 	 * <p>必要属性就是编辑器第二行里那些**必填**控件：位置类的坐标与个数、左右键的朝向、
 	 * 等待类的时长/极性、收发信号的模式与接收距离、调用的目标任务。
-	 * 可选属性（成功后 / 失败后 / 备注 / 卸货方式…）不在这里，见 {@link #props}。
+	 * 可选属性（成功后 / 失败后 / 备注）不在这里，见 {@link #props}。
+	 * 卸货模式**在**这里（用户 2026-10-24：它跟个数一样是基础内容，编辑在「编辑操作」第二行）。
 	 */
 	public static Component base(ArmProgramEntry entry) {
 		return base(entry, false);
@@ -155,6 +156,12 @@ public final class ArmEntryText {
 						.append(entry.offset.getZ());
 			}
 		}
+		// ★ 卸货模式（用户 2026-10-24）：属于**基础内容** —— 编辑在「编辑操作」第二行、
+		//   显示在卡片第一行（与「个数」「接收距离」同一档）。默认的「尽可能多」也写出来：
+		//   藏起默认值会让人以为这条没配过（与"个数永远显示"同一条理由）。
+		if (entry.op == OperationType.UNLOAD)
+			suffix.append(" ")
+				.append(unloadModeText(entry).getString());
 		// 朝向是左右键的必填项（用户点名要它出现在必要属性里）：坐标之外再报一个面。
 		// ⚠️ 过滤的**手持模式不报面** —— 与"手持模式不写坐标"同一条口径（那时面根本没有用）。
 		//   {@link #needsFace} 里给它放行，是为了容器模式那一支能共用同一套控件代码。
@@ -295,11 +302,7 @@ public final class ArmEntryText {
 				out.add(failureText(entry));
 		}
 		switch (entry.op) {
-			case UNLOAD -> {
-				// 卸货模式：默认「尽可能多」不上胶囊，只有「全部」才写出来（与 countmode 同一惯例）
-				if (entry.unloadMode != UnloadMode.AS_MUCH)
-					out.add(unloadModeText(entry));
-			}
+			// ⚠️ 「卸货模式」不再是胶囊（用户 2026-10-24：改成基础内容 —— 见 {@link #suffix}）。
 			default -> {
 			}
 		}
