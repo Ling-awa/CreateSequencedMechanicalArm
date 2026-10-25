@@ -7,8 +7,7 @@ import java.util.function.Supplier;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgram;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.SkipAction;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadAmount;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadRepeat;
+import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadMode;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramTask;
 import io.github.Ling.create_sequenced_mechanical_arm.program.OperationType;
 
@@ -123,12 +122,11 @@ public final class DevPresets {
 		return single(task);
 	}
 
-	/** 把溢出全部卸进 (0,0,2)：卸到空 + 每次尽可能多 + 时限 600t 到点后跳过。 */
+	/** 把溢出全部卸进 (0,0,2)：卸货模式「全部」+ 时限 600t 到点后跳过。 */
 	public static ArmProgram unload() {
 		ArmProgramTask task = task("unload");
 		ArmProgramEntry entry = entry(OperationType.UNLOAD, 0, 0, 2);
-		entry.unloadRepeat = UnloadRepeat.UNTIL_EMPTY;
-		entry.unloadAmount = UnloadAmount.MAX;
+		entry.unloadMode = UnloadMode.ALL;
 		entry.failAmount = 30;
 		entry.failUnit = ArmProgramEntry.WaitUnit.SECOND;
 		entry.onTimeout = SkipAction.CONTINUE;

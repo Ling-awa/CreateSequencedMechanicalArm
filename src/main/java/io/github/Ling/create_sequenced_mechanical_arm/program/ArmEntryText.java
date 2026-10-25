@@ -4,8 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.SkipAction;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadAmount;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadRepeat;
+import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadMode;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.WaitUnit;
 
 import net.minecraft.ChatFormatting;
@@ -297,10 +296,9 @@ public final class ArmEntryText {
 		}
 		switch (entry.op) {
 			case UNLOAD -> {
-				if (entry.unloadRepeat != UnloadRepeat.ONCE)
-					out.add(unloadRepeatText(entry));
-				if (entry.unloadAmount != UnloadAmount.ONE_STACK)
-					out.add(unloadAmountText(entry));
+				// 卸货模式：默认「尽可能多」不上胶囊，只有「全部」才写出来（与 countmode 同一惯例）
+				if (entry.unloadMode != UnloadMode.AS_MUCH)
+					out.add(unloadModeText(entry));
 			}
 			default -> {
 			}
@@ -491,12 +489,9 @@ public final class ArmEntryText {
 		return tr("chip.signal_range", entry.signalRange);
 	}
 
-	public static Component unloadRepeatText(ArmProgramEntry entry) {
-		return tr(entry.unloadRepeat == UnloadRepeat.UNTIL_EMPTY ? "chip.until_empty" : "chip.once");
-	}
-
-	public static Component unloadAmountText(ArmProgramEntry entry) {
-		return tr(entry.unloadAmount == UnloadAmount.MAX ? "chip.max" : "chip.one_stack");
+	/** 卸货模式胶囊：只写「全部」或「尽可能多」（默认那档通常不上胶囊）。 */
+	public static Component unloadModeText(ArmProgramEntry entry) {
+		return tr(entry.unloadMode == UnloadMode.ALL ? "chip.all" : "chip.as_much");
 	}
 
 	/**

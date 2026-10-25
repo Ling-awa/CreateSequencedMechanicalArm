@@ -15,8 +15,7 @@ import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgram;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.SignalMode;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.SkipAction;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadAmount;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadRepeat;
+import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadMode;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.WaitUnit;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramTask;
 import io.github.Ling.create_sequenced_mechanical_arm.program.JumpTargets;
@@ -53,7 +52,7 @@ import net.minecraft.world.item.component.DyedItemColor;
  *   task 名字 icon=minecraft:diamond
  *     take     10 64 -3 count=3 delay=10            &ast;/ 放铲子 &ast;/
  *     deposit  0 0 0 count=3 countmode=exact        &ast;/ 目标必须吃下恰好 3 个 &ast;/
- *     unload   0 0 2 repeat=until_empty amount=max
+ *     unload   0 0 2 mode=all                      &ast;/ 全部卸进去（默认 as_much：放进去了就算成功） &ast;/
  *     attack   0 0 0 face=up ok=goto 清理 fail=skip timeout=5s
  *     use      10 64 -3 face=north sneak=true      &ast;/ 潜行右键（老写法 `use_sneak` 也吃） &ast;/
  *     wait     5s
@@ -761,14 +760,6 @@ public final class ScriptParser {
 			return;
 		if (!suffixes(ctx, parsed, rest))
 			return;
-		// §12.3 末尾（主代理 87③）：`unload` 的 `amount=` **必填**。
-		// UnloadAmount 的枚举默认值是 ONE_STACK，靠它会让"默认值"变成第二个真理来源（决策 68/85）：
-		// 反编译器永远写 amount=，编译器就必须永远要求它 —— 否则手写省略 amount 的文本
-		// 在往返里会悄悄依赖枚举默认值。
-		if (op == OperationType.UNLOAD && !parsed.sawAmount) {
-			error(line, "unload 缺 amount=（必填；可用 one_stack / max）");
-			return;
-		}
 
 		ArmProgramEntry entry = new ArmProgramEntry();
 		entry.op = op;
@@ -794,8 +785,7 @@ public final class ScriptParser {
 		entry.callRepeat = parsed.callRepeat;
 		entry.callShift = parsed.callShift;
 		entry.errorMessage = parsed.error;
-		entry.unloadRepeat = parsed.repeat;
-		entry.unloadAmount = parsed.amount;
+		entry.unloadMode = parsed.unloadMode;
 		entry.icon = parsed.icon;
 		// 过滤的两个新字段（不在 FILTER 上的条目也不会带上它们：解析器只在 FILTER 行里认这两个键）
 		entry.filterItem = parsed.filterItem;
@@ -1016,16 +1006,9 @@ public final class ScriptParser {
 				}
 				case "repeat" -> {
 					if (parsed.op == OperationType.UNLOAD) {
-						UnloadRepeat repeat = switch (value.toLowerCase(Locale.ROOT)) {
-							case "once" -> UnloadRepeat.ONCE;
-							case "until_empty" -> UnloadRepeat.UNTIL_EMPTY;
-							default -> null;
-						};
-						if (repeat == null) {
-							error(token.line(), "未知卸货方式：" + value + "（可用 once / until_empty）");
-							return false;
-						}
-						parsed.repeat = repeat;
+						// 卸货的数量/次数设置已在 2026-10-24 取消，改成单一的 mode=
+						error(token.line(), "卸货不再用 repeat=（已改成 mode=as_much / all）");
+						return false;
 					} else if (parsed.op == OperationType.CALL) {
 						// 0..64，0 = 无限循环（用户第四十轮；原来借的是任务循环的 1..1024）
 						Integer n = intValue(token, ArmProgramEntry.CALL_REPEAT_INFINITE,
@@ -1034,7 +1017,7 @@ public final class ScriptParser {
 							return false;
 						parsed.callRepeat = n;
 					} else {
-						error(token.line(), "repeat 只对 unload / call 有意义");
+						error(token.line(), "repeat 只对 call 有意义");
 						return false;
 					}
 					index++;
@@ -1080,23 +1063,29 @@ public final class ScriptParser {
 						return false;
 					parsed.callShift = new BlockPos(px, py, pz);
 				}
-				case "amount" -> {
+				// 卸货模式（用户 2026-10-24：数量设置取消，只剩这一档）：
+				//   `mode=as_much`（默认，不写也是它）尽可能多 / `mode=all` 必须全部卸进去。
+				case "mode" -> {
 					if (parsed.op != OperationType.UNLOAD) {
-						error(token.line(), "amount 只对 unload 有意义");
+						error(token.line(), "mode 只对 unload 有意义");
 						return false;
 					}
-					UnloadAmount amount = switch (value.toLowerCase(Locale.ROOT)) {
-						case "one_stack" -> UnloadAmount.ONE_STACK;
-						case "max" -> UnloadAmount.MAX;
+					UnloadMode mode = switch (value.toLowerCase(Locale.ROOT)) {
+						case "as_much", "as_much_as_possible" -> UnloadMode.AS_MUCH;
+						case "all" -> UnloadMode.ALL;
 						default -> null;
 					};
-					if (amount == null) {
-						error(token.line(), "未知卸货上限：" + value + "（可用 one_stack / max）");
+					if (mode == null) {
+						error(token.line(), "未知卸货模式：" + value + "（可用 as_much / all）");
 						return false;
 					}
-					parsed.amount = amount;
-					parsed.sawAmount = true;
+					parsed.unloadMode = mode;
 					index++;
+				}
+				// 老脚本的 `amount=`：明确报错并指向新写法（比"未知属性"更能让人改对）
+				case "amount" -> {
+					error(token.line(), "卸货不再用 amount=（已改成 mode=as_much / all）");
+					return false;
 				}
 				// 「接收距离」（用户口径：距离**只约束收** —— 我只接受半径内的来源，发出去不管）。
 				// 语法：`range=16`（0..256，整数格）。反编译器**只在「收」且非 0 时**写它，
@@ -1803,9 +1792,8 @@ public final class ScriptParser {
 		BlockPos callShift = BlockPos.ZERO;
 		boolean sawCallShift;
 		String error = "";
-		UnloadRepeat repeat = UnloadRepeat.ONCE;
-		UnloadAmount amount = UnloadAmount.ONE_STACK;
-		boolean sawAmount;
+		/** UNLOAD 的卸货模式（`mode=as_much|all`）；没写 = 尽可能多。 */
+		UnloadMode unloadMode = UnloadMode.AS_MUCH;
 		ItemStack icon = ItemStack.EMPTY;
 		/** 过滤的幽灵物品与位置（反编译器两者都永远写；这里缺省 = 空过滤器 + 手持，恰好是模型默认值）。 */
 		ItemStack filterItem = ItemStack.EMPTY;

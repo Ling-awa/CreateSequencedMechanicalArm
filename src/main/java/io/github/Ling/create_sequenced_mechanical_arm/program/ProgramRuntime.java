@@ -23,8 +23,7 @@ import io.github.Ling.create_sequenced_mechanical_arm.interaction.RightClickBrid
 import io.github.Ling.create_sequenced_mechanical_arm.interaction.TargetInteraction;
 
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.SkipAction;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadAmount;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadRepeat;
+import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadMode;
 import io.github.Ling.create_sequenced_mechanical_arm.sequencedarm.SequencedArmBlockEntity;
 
 import com.simibubi.create.foundation.recipe.RecipeApplier;
@@ -157,8 +156,8 @@ public class ProgramRuntime {
 	 * 容差只用来**判够没够一步**；扣账永远是整 1.0，所以它不会让预算漂移。
 	 */
 	private static final double BUDGET_EPSILON = 1.0e-9;
-	/** {@code MAX} 卸货模式下单次操作的搬运上限。 */
-	public static final int MAX_TRANSFER_PER_OP = 64;
+	// ⚠️ 曾经有 `MAX_TRANSFER_PER_OP = 64`：「尽可能多」与「一组」都卡在 64，两档形同一样。
+	// 用户 2026-10-24 取消数量设置后，卸货改成"有多少搬多少"，那个常量随之删除（别再加回来）。
 	/**
 	 * 前置检查未通过时的**重试间隔**（ticks）。
 	 *
@@ -1099,8 +1098,11 @@ public class ProgramRuntime {
 				if (arm.getOverflow()
 					.isEmpty())
 					return FailText.of("nothing_to_unload");
+				// 预检要问**马上要卸的那一摞**：卸货是栈式出库（后进先出），所以样本取
+				// overflowOutOrder() 的第一个 —— 取 get(0)（最早存进去的那摞）会偏乐观：
+				// 首尾不是同种物品、目标只收后进的那种时，预检说"能卸"，伸手过去却一件也搬不进去。
 				TargetInteraction.Insert probe = TargetInteraction.insert(level, target,
-					arm.getOverflow()
+					arm.overflowOutOrder()
 						.get(0)
 						.copyWithCount(1),
 					true);
@@ -1536,40 +1538,62 @@ public class ProgramRuntime {
 	private void unload(SequencedArmBlockEntity arm, ArmProgramTask task, ArmProgramEntry entry) {
 		BlockPos target = arm.getBlockPos()
 			.offset(offsetOf(arm, entry));
-		if (arm.getOverflow()
-			.isEmpty()) {
-			if (unloadMoved > 0)
-				succeed(arm, task, entry);
-			else
-				handleFailure(arm, task, entry, FailText.of("nothing_to_unload"));
-			return;
-		}
-
-		int moved = unloadRound(arm, target, entry);
+		int moved = arm.getOverflow()
+			.isEmpty() ? 0 : unloadRound(arm, target, entry);
 		unloadMoved += moved;
-		if (entry.unloadRepeat == UnloadRepeat.ONCE) {
-			if (moved > 0)
-				succeed(arm, task, entry);
-			else
-				handleFailure(arm, task, entry, FailText.of("unload_refused"));
-			return;
+		switch (unloadOutcome(entry.unloadMode, arm.getOverflow()
+			.isEmpty(), moved, unloadMoved)) {
+			case CONTINUE -> {
+				// 「全部」模式这一轮有进展但还没搬空 ⇒ 什么都不做，下一 tick 接着搬
+			}
+			case SUCCEED -> succeed(arm, task, entry);
+			case NOTHING_TO_UNLOAD -> handleFailure(arm, task, entry, FailText.of("nothing_to_unload"));
+			case REFUSED -> handleFailure(arm, task, entry, FailText.of("unload_refused"));
+			case PARTIAL -> handleFailure(arm, task, entry, FailText.of("unload_partial"));
 		}
-		// UNTIL_EMPTY：本轮搬完不结束，下一 tick 继续；目标拒绝即失败
-		if (moved == 0)
-			handleFailure(arm, task, entry, FailText.of("unload_partial"));
 	}
 
-	/** 卸一轮：ONE_STACK 只搬一个满组，MAX 在本轮内持续搬直到预算用尽或目标拒绝。 */
+	/** 一轮卸货之后的结论（见 {@link #unloadOutcome}）。public 是给启动自检断言用的。 */
+	public enum UnloadOutcome {
+		CONTINUE, SUCCEED, NOTHING_TO_UNLOAD, REFUSED, PARTIAL
+	}
+
+	/**
+	 * <b>卸货的成败判据只此一处</b>（用户 2026-10-24 的口径）：失败只发生在两件事上 ——
+	 * **库存为空**（这一条一件都没搬过）、**目标放不进去**；而两档模式的差别只在"放入多少算成"：
+	 *
+	 * <table border="1">
+	 * <tr><th>情形</th><th>尽可能多（默认）</th><th>全部</th></tr>
+	 * <tr><td>库存本来就空、这一条也没搬过</td><td>失败 nothing_to_unload</td><td>失败 nothing_to_unload</td></tr>
+	 * <tr><td>搬空了</td><td>成功</td><td>成功</td></tr>
+	 * <tr><td>搬进去一些、还有剩</td><td><b>成功</b>（剩下的留在溢出里）</td><td>继续搬（下一 tick）</td></tr>
+	 * <tr><td>一件都搬不进去、还有剩</td><td>失败 unload_refused</td><td>失败 unload_partial</td></tr>
+	 * </table>
+	 *
+	 * <p>抽成纯函数是为了让自检能直接对这张真值表打断言 —— 否则"只要放进去就算成功"这种判据
+	 * 只能靠肉眼看游戏，改错了没人拦。
+	 */
+	public static UnloadOutcome unloadOutcome(UnloadMode mode, boolean emptyNow, int movedThisRound, int movedSinceEntry) {
+		if (emptyNow)
+			return movedSinceEntry > 0 ? UnloadOutcome.SUCCEED : UnloadOutcome.NOTHING_TO_UNLOAD;
+		if (movedThisRound > 0)
+			return mode == UnloadMode.ALL ? UnloadOutcome.CONTINUE : UnloadOutcome.SUCCEED;
+		return mode == UnloadMode.ALL ? UnloadOutcome.PARTIAL : UnloadOutcome.REFUSED;
+	}
+
+	/**
+	 * 卸一轮：把溢出里**每一摞**都试着塞进目标，能塞多少塞多少（**不再有"一组"的数量上限**）。
+	 *
+	 * <p>顺序：栈式出库 —— **后进的先卸**。顺序只有一处定义
+	 * （{@code SequencedArmBlockEntity.overflowOutOrder}），空手潜行右键取一组用的是同一个顺序。
+	 */
 	private int unloadRound(SequencedArmBlockEntity arm, BlockPos target, ArmProgramEntry entry) {
-		int budget = entry.unloadAmount == UnloadAmount.MAX ? MAX_TRANSFER_PER_OP : 64;
 		int moved = 0;
-		// ★ 栈式出库（用户第二十七轮）：**后进的先卸**。顺序只有一处定义
-		// （SequencedArmBlockEntity.overflowOutOrder），空手潜行右键取一组用的是同一个顺序。
 		List<ItemStack> overflow = arm.overflowOutOrder();
 		for (ItemStack stack : overflow) {
-			if (budget <= 0 || stack.isEmpty())
+			if (stack.isEmpty())
 				continue;
-			int amount = Math.min(stack.getCount(), budget);
+			int amount = stack.getCount();
 			TargetInteraction.Insert result = TargetInteraction.insert(arm.getLevel(), target, stack.copyWithCount(amount),
 				false);
 			int inserted = amount - result.remainder()
@@ -1577,7 +1601,6 @@ public class ProgramRuntime {
 			if (inserted <= 0)
 				continue;
 			stack.shrink(inserted);
-			budget -= inserted;
 			moved += inserted;
 		}
 		arm.getOverflow()

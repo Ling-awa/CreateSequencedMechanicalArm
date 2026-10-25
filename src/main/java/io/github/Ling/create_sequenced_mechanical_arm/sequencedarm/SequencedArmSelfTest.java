@@ -483,8 +483,7 @@ public class SequencedArmSelfTest {
 		entry.callTarget = "子任务名字";
 		entry.callRepeat = ArmProgramEntry.MAX_CALL_REPEAT;
 		entry.errorMessage = "写给护目镜看的错误信息";
-		entry.unloadRepeat = ArmProgramEntry.UnloadRepeat.UNTIL_EMPTY;
-		entry.unloadAmount = ArmProgramEntry.UnloadAmount.MAX;
+		entry.unloadMode = ArmProgramEntry.UnloadMode.ALL;
 		return entry;
 	}
 
@@ -7346,7 +7345,7 @@ public class SequencedArmSelfTest {
 					ArmProgramEntry entry = new ArmProgramEntry();
 					entry.op = OperationType.UNLOAD;
 					entry.offset = funnelPos.subtract(armPos);
-					entry.unloadAmount = ArmProgramEntry.UnloadAmount.MAX;
+					entry.unloadMode = ArmProgramEntry.UnloadMode.ALL;
 					task.entries.add(entry);
 					program.tasks.add(task);
 					arm.setProgram(program);
@@ -8341,18 +8340,51 @@ public class SequencedArmSelfTest {
 			problems.add("写在条目上面的注释没有归到**上一条**：[上=" + showNote(leadingFirst) + " 下="
 				+ showNote(leadingSecond) + " ]");
 
-		// ⑩ §12.3 末尾（主代理 87③）：`unload amount=` 必填，反编译器永远写
-		boolean unloadAmountRequired = reportsAt(registries, "task main\n  unload 0 0 2 repeat=once\n", 2, "amount");
-		ScriptResult<ArmProgram> oneStack = ScriptCompiler.compile("task main\n  unload 0 0 2 amount=one_stack\n",
-			registries);
-		boolean oneStackRoundTrip = !oneStack.hasErrors()
-			&& ScriptCompiler.decompile(oneStack.value(), registries)
-				.contains("amount=one_stack");
-		LOGGER.info("[selftest] 脚本 unload 必填: 缺 amount 报错={} one_stack 往返={}", unloadAmountRequired, oneStackRoundTrip);
-		if (!unloadAmountRequired)
-			problems.add("unload 缺 amount= 没有报错（靠枚举默认值 = 第二个真理来源）");
-		if (!oneStackRoundTrip)
-			problems.add("unload amount=one_stack 过不了往返");
+		// ⑩ 卸货模式（2026-10-24 重构）：数量设置取消，只剩 `mode=as_much|all`。
+		//    断言：① 老写法 `amount=` / `repeat=` 必须**报错并指向新写法**；② `mode=all` 能往返；
+		//    ③ 默认（as_much）在文本里一个字都不写（与 countmode 同惯例）；④ 成败真值表。
+		boolean oldAmountRejected = reportsAt(registries, "task main\n  unload 0 0 2 amount=one_stack\n", 2, "mode=");
+		boolean oldRepeatRejected = reportsAt(registries, "task main\n  unload 0 0 2 repeat=until_empty\n", 2, "mode=");
+		ScriptResult<ArmProgram> allMode = ScriptCompiler.compile("task main\n  unload 0 0 2 mode=all\n", registries);
+		boolean allModeRoundTrip = !allMode.hasErrors()
+			&& ScriptCompiler.decompile(allMode.value(), registries)
+				.contains("mode=all");
+		ScriptResult<ArmProgram> defaultMode = ScriptCompiler.compile("task main\n  unload 0 0 2\n", registries);
+		boolean defaultModeSilent = !defaultMode.hasErrors()
+			&& !ScriptCompiler.decompile(defaultMode.value(), registries)
+				.contains("mode=");
+		LOGGER.info("[selftest] 卸货模式: 老 amount 被拒={} 老 repeat 被拒={} mode=all 往返={} 默认不写={}", oldAmountRejected,
+			oldRepeatRejected, allModeRoundTrip, defaultModeSilent);
+		if (!oldAmountRejected)
+			problems.add("unload 的旧写法 amount= 没有被拒绝（提示应当指向 mode=as_much / all）");
+		if (!oldRepeatRejected)
+			problems.add("unload 的旧写法 repeat= 没有被拒绝（提示应当指向 mode=as_much / all）");
+		if (!allModeRoundTrip)
+			problems.add("unload mode=all 过不了往返");
+		if (!defaultModeSilent)
+			problems.add("卸货的默认模式（尽可能多）被写进了文本 —— 默认值不该出现在脚本里");
+
+		// ⑩b 卸货成败的**真值表**（用户 2026-10-24 口径：失败只在"库存为空 / 目标放不进"；
+		//     尽可能多 = 放进去就算成功，全部 = 必须全放进去）。判据只有 unloadOutcome 一处。
+		boolean table = ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, true, 0, 0)
+			== ProgramRuntime.UnloadOutcome.NOTHING_TO_UNLOAD
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, true, 0, 0)
+				== ProgramRuntime.UnloadOutcome.NOTHING_TO_UNLOAD
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, true, 5, 5)
+				== ProgramRuntime.UnloadOutcome.SUCCEED
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, true, 5, 5)
+				== ProgramRuntime.UnloadOutcome.SUCCEED
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, false, 3, 3)
+				== ProgramRuntime.UnloadOutcome.SUCCEED
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, false, 3, 3)
+				== ProgramRuntime.UnloadOutcome.CONTINUE
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, false, 0, 0)
+				== ProgramRuntime.UnloadOutcome.REFUSED
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, false, 0, 0)
+				== ProgramRuntime.UnloadOutcome.PARTIAL;
+		LOGGER.info("[selftest] 卸货真值表: 八格全对={}（尽可能多=放进去就算成功；全部=必须全放进去）", table);
+		if (!table)
+			problems.add("卸货的成败判据偏离了口径（把 unloadOutcome 里两档的差别改掉就会红）");
 
 		// ⑪ SNBT 写法必须能被**原版 TagParser** 吃下（§12.1 明说复用 ItemStack.CODEC 的 SNBT）
 		String snbtProbe = null;
@@ -9116,10 +9148,8 @@ public class SequencedArmSelfTest {
 			return where + "调用偏移变了：" + a.callShift.toShortString() + " → " + b.callShift.toShortString();
 		if (!a.errorMessage.equals(b.errorMessage))
 			return where + "错误信息变了";
-		if (a.unloadRepeat != b.unloadRepeat)
-			return where + "卸货方式变了：" + a.unloadRepeat + " → " + b.unloadRepeat;
-		if (a.unloadAmount != b.unloadAmount)
-			return where + "卸货上限变了：" + a.unloadAmount + " → " + b.unloadAmount;
+		if (a.unloadMode != b.unloadMode)
+			return where + "卸货模式变了：" + a.unloadMode + " → " + b.unloadMode;
 		if (!ItemStack.matches(a.icon, b.icon))
 			return where + "图标变了";
 		// 「过滤」的两个新字段也必须逐字段往返 —— 加了字段却忘了写进文本的**症状是静默的**
@@ -9179,7 +9209,7 @@ public class SequencedArmSelfTest {
 
 	/**
 	 * 手写语料（§12.4 要求的那几类）：**全部操作类型**、三种物品写法、
-	 * {@code t/s/m} 三种单位、跳转的两种落点（任务名 / 序号）、卸货两种参数、
+	 * {@code t/s/m} 三种单位、跳转的两种落点（任务名 / 序号）、卸货的两档模式（as_much / all）、
 	 * {@code freq} 两格 / 一格 / 留空、多行备注、含 {@code *&#47;} 的备注。
 	 *
 	 * <p>为什么用常量表而不是写成一大段文本再切：每一份都要**独立编译**并各自报错，
@@ -9199,7 +9229,7 @@ public class SequencedArmSelfTest {
 			task 主任务
 			  take      1 0 0 count=3 delay=10
 			  deposit   0 0 2
-			  unload    0 0 2 repeat=until_empty amount=max
+			  unload    0 0 2 mode=all
 			  deploy    2 0 0 face=up
 			  attack    10 64 -3 face=north
 			  mine      10 64 -3 face=down

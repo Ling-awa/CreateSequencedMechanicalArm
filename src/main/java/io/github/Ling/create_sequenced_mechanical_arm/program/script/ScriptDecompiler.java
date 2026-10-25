@@ -7,8 +7,7 @@ import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgram;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.SignalMode;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.SkipAction;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadAmount;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadRepeat;
+import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadMode;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.WaitUnit;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramTask;
 import io.github.Ling.create_sequenced_mechanical_arm.program.OperationType;
@@ -220,10 +219,11 @@ public final class ScriptDecompiler {
 						.append(entry.countIsExact() ? "exact" : "atmost");
 			}
 			case UNLOAD -> {
-				out.append(" repeat=")
-					.append(entry.unloadRepeat == UnloadRepeat.UNTIL_EMPTY ? "until_empty" : "once");
-				out.append(" amount=")
-					.append(entry.unloadAmount == UnloadAmount.MAX ? "max" : "one_stack");
+				// 只写**偏离默认的那一态**（默认「尽可能多」一个字都不写），与 countmode 同一惯例：
+				// 默认值的唯一定义处是 `ArmProgramEntry.unloadMode` 的初值，解析侧缺 `mode=` 就落回它。
+				if (entry.unloadMode != UnloadMode.AS_MUCH)
+					out.append(" mode=")
+						.append(entry.unloadMode == UnloadMode.ALL ? "all" : "as_much");
 			}
 			case CALL -> {
 				// repeat=0 是**无限循环**（用户第四十轮），所以这里判 !=1 而不是 >1 —— 0 必须写出来

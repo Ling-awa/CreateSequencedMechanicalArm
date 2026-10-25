@@ -301,7 +301,7 @@ public class ArmProgramEntry {
 	 * <ul>
 	 *   <li>成功后：{@code onSuccess} + 落点；</li>
 	 *   <li>失败后：{@code onTimeout} + 落点 + 重试窗口（{@code failAmount} × {@code failUnit}）；</li>
-	 *   <li>卸货：{@code unloadRepeat} / {@code unloadAmount}；</li>
+	 *   <li>卸货：{@code unloadMode}（尽可能多 / 全部）；</li>
 	 *   <li>调用：{@code callRepeat}（次数）/ {@code callShift}（偏移）。</li>
 	 * </ul>
 	 *
@@ -332,8 +332,7 @@ public class ArmProgramEntry {
 		failAmount = other.failAmount;
 		failUnit = other.failUnit;
 		// 卸货
-		unloadRepeat = other.unloadRepeat;
-		unloadAmount = other.unloadAmount;
+		unloadMode = other.unloadMode;
 		// 调用
 		callRepeat = other.callRepeat;
 		callShift = other.callShift;
@@ -532,10 +531,21 @@ public class ArmProgramEntry {
 
 	/** THROW（抛出错误）：写给护目镜看的错误信息。 */
 	public String errorMessage = "";
-	/** UNLOAD：卸一次还是卸到空。 */
-	public UnloadRepeat unloadRepeat = UnloadRepeat.ONCE;
-	/** UNLOAD：一次一组还是尽可能多。 */
-	public UnloadAmount unloadAmount = UnloadAmount.ONE_STACK;
+	/**
+	 * UNLOAD：卸货模式。**只有两档，而且不再有「数量」设置**（用户 2026-10-24 定）。
+	 *
+	 * <ul>
+	 *   <li>{@link UnloadMode#AS_MUCH}（默认）：能卸多少卸多少 —— <b>只要这一轮放进去了东西就算成功</b>，
+	 *       剩下的留在溢出里等下一次。溢出库存只是"临时放产物的地方"，不该让程序围着它转；</li>
+	 *   <li>{@link UnloadMode#ALL}：必须**全部**卸进去 —— 还有剩、而这一轮目标一件都收不下时判失败。</li>
+	 * </ul>
+	 *
+	 * <p>失败仍然只发生在两件事上：<b>库存为空</b>（这一条一件都没搬过）、<b>目标放不进去</b>；
+	 * 时限到了之后按「失败后」的去向走 —— 与「放入」同一套语义（{@code handleFailure}）。
+	 *
+	 * <p>「一次只卸一组」不再是一个设置：真要限量，就让目标自己限（置物台一次只收一组）。
+	 */
+	public UnloadMode unloadMode = UnloadMode.AS_MUCH;
 
 	/** WAIT 时长的单位。最大 120 min = 144000 ticks，只是把臂挂在那儿（等待不计入"无进展"预算）。 */
 	public enum WaitUnit {
@@ -735,12 +745,12 @@ public class ArmProgramEntry {
 		NONE, CONTINUE, SKIP_TO
 	}
 
-	public enum UnloadRepeat {
-		ONCE, UNTIL_EMPTY
-	}
-
-	public enum UnloadAmount {
-		ONE_STACK, MAX
+	/** 卸货模式（见 {@link #unloadMode}）。 */
+	public enum UnloadMode {
+		/** 尽可能多：这一轮只要放进去了东西就算成功。 */
+		AS_MUCH,
+		/** 全部：必须把溢出库存搬空；还有剩而目标一件都收不下 = 失败。 */
+		ALL
 	}
 
 	public CompoundTag save(HolderLookup.Provider registries) {
@@ -786,8 +796,10 @@ public class ArmProgramEntry {
 		if (hasCallShift())
 			tag.put("coff", NbtUtils.writeBlockPos(callShift));
 		tag.putString("err", errorMessage);
-		tag.putString("urep", unloadRepeat.name());
-		tag.putString("uamt", unloadAmount.name());
+		// 卸货模式：**默认（尽可能多）不写这个键** —— 与 sigmode / cmode / fsrc 同一手法。
+		// （老卡的 `urep` / `uamt` 两个键不再读：那两档设置已经合并成这一档，老卡按默认值走。）
+		if (unloadMode != UnloadMode.AS_MUCH)
+			tag.putString("umode", unloadMode.name());
 		if (!icon.isEmpty())
 			tag.put("icon", icon.saveOptional(registries));
 		// 过滤位置：**缺省（HELD）不写这个键** —— 与 sigmode 同一手法，只含手持过滤的卡存取前后
@@ -859,8 +871,10 @@ public class ArmProgramEntry {
 		// 但显式写出来才不依赖 NBTHelper 对缺键的处理（缺键回落是契约的一部分）。
 		entry.callShift = tag.contains("coff") ? NBTHelper.readBlockPos(tag, "coff") : BlockPos.ZERO;
 		entry.errorMessage = tag.getString("err");
-		entry.unloadRepeat = enumOf(UnloadRepeat.class, tag.getString("urep"), UnloadRepeat.ONCE);
-		entry.unloadAmount = enumOf(UnloadAmount.class, tag.getString("uamt"), UnloadAmount.ONE_STACK);
+		// 卸货模式：缺键（老卡、或从没设过）= 尽可能多。
+		// ⚠️ 老卡的 `urep` / `uamt` **刻意不读**：那两档（一次/直到空 × 一组/尽可能多）已经合并成
+		//    这一档；按"用户明确不做兼容"的口径，老卡一律回到默认的「尽可能多」。
+		entry.unloadMode = enumOf(UnloadMode.class, tag.getString("umode"), UnloadMode.AS_MUCH);
 		if (tag.contains("icon"))
 			entry.icon = ItemStack.parseOptional(registries, tag.getCompound("icon"));
 		// 过滤位置：缺键（老卡 / 没设过）= HELD ⇒ 行为就是"看手上那一份"（枚举名解析，见 enumOf）

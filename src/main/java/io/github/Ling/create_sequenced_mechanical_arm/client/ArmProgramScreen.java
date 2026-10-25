@@ -40,8 +40,7 @@ import io.github.Ling.create_sequenced_mechanical_arm.program.ArmIcons;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgram;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.SkipAction;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadAmount;
-import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadRepeat;
+import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.UnloadMode;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramEntry.WaitUnit;
 import io.github.Ling.create_sequenced_mechanical_arm.program.ArmProgramTask;
 import io.github.Ling.create_sequenced_mechanical_arm.program.JumpTargets;
@@ -2516,12 +2515,10 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		//   而卡片第一行同时也在写它们 ⇒ checkPropTable 那条"属性表里不许有它们"立刻变红。
 		switch (entry.op) {
 			case UNLOAD -> {
-				props.add(enumProp(tr("entry.unload_repeat"), tr("hint.entry_unload_repeat"),
-					ArmEntryText.unloadRepeatText(entry), UnloadRepeat.values(), UnloadRepeat.ONCE,
-					() -> entry.unloadRepeat, v -> entry.unloadRepeat = v));
-				props.add(enumProp(tr("entry.unload_amount"), tr("hint.entry_unload_amount"),
-					ArmEntryText.unloadAmountText(entry), UnloadAmount.values(), UnloadAmount.ONE_STACK,
-					() -> entry.unloadAmount, v -> entry.unloadAmount = v));
+				// 卸货模式（用户 2026-10-24：**数量设置取消**，只留「尽可能多 / 全部」两档）
+				props.add(enumProp(tr("entry.unload_mode"), tr("hint.entry_unload_mode"),
+					ArmEntryText.unloadModeText(entry), UnloadMode.values(), UnloadMode.AS_MUCH,
+					() -> entry.unloadMode, v -> entry.unloadMode = v));
 			}
 			case CALL -> {
 				props.add(intProp(tr("entry.call_repeat"), tr("hint.entry_call_repeat"),
@@ -5491,8 +5488,7 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 				entry.count = 2;
 				entry.waitAmount = 20;
 				entry.waitForPowered = false;
-				entry.unloadRepeat = UnloadRepeat.UNTIL_EMPTY;
-				entry.unloadAmount = UnloadAmount.MAX;
+				entry.unloadMode = UnloadMode.ALL;
 				entry.onSuccess = SkipAction.SKIP_TO;
 				entry.onTimeout = SkipAction.SKIP_TO;
 				entry.successTarget = "2";
