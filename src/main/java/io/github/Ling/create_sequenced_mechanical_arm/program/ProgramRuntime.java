@@ -1095,19 +1095,12 @@ public class ProgramRuntime {
 					return FailText.of("target_full", amount);
 			}
 			case UNLOAD -> {
-				if (arm.getOverflow()
-					.isEmpty())
-					return FailText.of("nothing_to_unload");
-				// 预检要问**马上要卸的那一摞**：卸货是栈式出库（后进先出），所以样本取
-				// overflowOutOrder() 的第一个 —— 取 get(0)（最早存进去的那摞）会偏乐观：
-				// 首尾不是同种物品、目标只收后进的那种时，预检说"能卸"，伸手过去却一件也搬不进去。
-				TargetInteraction.Insert probe = TargetInteraction.insert(level, target,
-					arm.overflowOutOrder()
-						.get(0)
-						.copyWithCount(1),
-					true);
-				if (probe.blockedReason() != null)
-					return FailText.of("target_refused", probe.blockedReason());
+				// ★ **容量判据在动身之前**（用户 2026-10-24 实测："它仍然会卸货给装不下全部的容器…
+				//   我想要的是它会先判定装不装的下，再看要不要卸货"）——与「放入」的目标放不下**同一条语义**：
+				//   判定不过就原地重试，臂**一次都不伸过去**。
+				FailText gate = unloadGate(level, target, arm.overflowOutOrder(), entry);
+				if (gate != null)
+					return gate;
 			}
 			case DEPLOY -> {
 				IItemHandler handler = arm.peekHandler(offset);
@@ -1133,6 +1126,36 @@ public class ProgramRuntime {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * 卸货的<b>动身闸门</b>：这条条目现在该不该伸手过去（{@code null} = 可以出发）。
+	 *
+	 * <p>用户 2026-10-24 的口径（这是他第二次说这件事，第一次的实现只把闸门放在了"到了以后"）：
+	 * <i>"它会先判定装不装的下，再看要不要卸货，而不是先移动过去尝试卸货后再判定…臂也没有伸过去尝试"</i>。
+	 * 所以判据只有一条：<b>与「放入」的目标放不下完全同一处</b> —— 前置检查。
+	 *
+	 * <table border="1">
+	 * <tr><th>模式</th><th>放行的条件</th><th>不放行时报什么</th></tr>
+	 * <tr><td>尽可能多</td><td>至少有一摞能放进去<b>一点</b></td><td>被挡：target_refused（带原因）；<br>
+	 * 容器真的满了：unload_refused</td></tr>
+	 * <tr><td>全部</td><td>{@link TargetInteraction#capacityFor} 说<b>全都能一次塞下</b></td>
+	 * <td>被挡：target_refused（带原因）；<br>盛不下：unload_needs_room（一件都不卸）</td></tr>
+	 * </table>
+	 *
+	 * <p>⚠️ 别把这条判据再写一份到 {@code unload()} 里就删掉这里 —— 那边的同一条是**兜底**
+	 * （臂在路上走了几十 tick，目标可能被别的设备塞满了），不是主判据。
+	 */
+	@Nullable
+	private static FailText unloadGate(Level level, BlockPos target, List<ItemStack> overflow, ArmProgramEntry entry) {
+		if (overflow.isEmpty())
+			return FailText.of("nothing_to_unload");
+		TargetInteraction.Capacity capacity = TargetInteraction.capacityFor(level, target, overflow);
+		if (capacity.blockedReason() != null)
+			return FailText.of("target_refused", capacity.blockedReason());
+		if (entry.unloadMode == UnloadMode.ALL)
+			return capacity.fitsAll() ? null : FailText.of("unload_needs_room");
+		return capacity.fitsAny() ? null : FailText.of("unload_refused");
 	}
 
 	private static int firstNonEmptySlot(IItemHandler handler) {
@@ -1544,9 +1567,12 @@ public class ProgramRuntime {
 		int moved = 0;
 		if (!emptyAtEntry) {
 			if (entry.unloadMode == UnloadMode.ALL) {
-				// ★ 「全部」= **原子**（用户 2026-10-24）：目标一次性盛不下全部 ⇒ **一件都不卸**，
-				//   直接按失败处理（之后走重试窗口 / 失败后去向）。所以这里先过闸门、再真搬。
-				fitsAll = fitsEverything(arm.getLevel(), target, arm.getOverflow());
+				// ★ 「全部」= **原子**：目标一次性盛不下全部 ⇒ **一件都不卸**，直接按失败处理。
+				//   ⚠️ 主闸门在**动身之前**（{@code preCheckFailure → unloadGate}，臂压根不会伸过来）；
+				//   这里这一道是**兜底**：臂在路上走了几十 tick，目标可能在这期间被别的设备塞满了。
+				//   两处用的是同一个判据（{@link TargetInteraction#capacityFor}），所以不会分叉。
+				fitsAll = TargetInteraction.capacityFor(arm.getLevel(), target, arm.overflowOutOrder())
+					.fitsAll();
 			}
 			if (fitsAll)
 				moved = unloadRound(arm, target, entry);
@@ -1583,10 +1609,14 @@ public class ProgramRuntime {
 	 * <tr><td>一件都搬不进去、还有剩</td><td>失败 unload_refused</td><td>失败 unload_partial（兜底）</td></tr>
 	 * </table>
 	 *
+	 * <p>注意这张表只管"到了目标以后"的结算；<b>该不该伸手过去</b>在
+	 * {@code preCheckFailure → unloadGate} 就已经由同一个容量判据定了 ——
+	 * 盛不下全部时臂根本不会移动，{@code NO_ROOM} 只是那条闸门的兜底。
+	 *
 	 * <p>抽成纯函数是为了让自检能直接对这张真值表打断言 —— 否则"只要放进去就算成功"这种判据
 	 * 只能靠肉眼看游戏，改错了没人拦。
 	 *
-	 * @param fitsAll 「全部」模式那道理化闸门（{@link #fitsEverything}）过了没有；其它模式恒 true
+	 * @param fitsAll 「全部」模式那道理化闸门（{@link TargetInteraction#capacityFor}）过了没有；其它模式恒 true
 	 */
 	public static UnloadOutcome unloadOutcome(UnloadMode mode, boolean emptyNow, boolean fitsAll, int movedThisRound,
 		int movedSinceEntry) {
@@ -1600,71 +1630,6 @@ public class ProgramRuntime {
 			return movedThisRound > 0 ? UnloadOutcome.CONTINUE : UnloadOutcome.PARTIAL;
 		}
 		return movedThisRound > 0 ? UnloadOutcome.SUCCEED : UnloadOutcome.REFUSED;
-	}
-
-	/**
-	 * 「全部」模式的原子闸门：**目标能不能一次性装下溢出里的全部物品**（只看模拟，不做任何真实插入）。
-	 *
-	 * <p>三道判据，缺一不可：
-	 * <ol>
-	 *   <li><b>逐摞模拟</b>：每一摞单独递过去（{@code simulate=true}）都必须整摞被接住 ——
-	 *       这一层负责 Create 交互点的特殊规则（漏斗模式 / 过滤 / 换物如岩浆桶→空桶）；</li>
-	 *   <li><b>逐类型空位</b>：同种物品只能并进"空格 + 同种那一格"，
-	 *       所以每种物品的总数不能超过它自己能用的空位；</li>
-	 *   <li><b>总空位</b>：不同物品会抢同一个空格 —— 逐摞模拟是"各自都放得下"，
-	 *       加起来未必放得下，所以再要一条"总空位 ≥ 总件数"。</li>
-	 * </ol>
-	 *
-	 * <p>⚠️ 目标的物品能力拿不到时（漏斗类：容器在它行为对象内部）只能信第 ① 层 ——
-	 * 这是这套判据唯一可能偏乐观的地方，写在注释里免得下一个人以为它绝对精确。
-	 */
-	private static boolean fitsEverything(Level level, BlockPos target, List<ItemStack> overflow) {
-		List<ItemStack> stacks = new ArrayList<>();
-		for (ItemStack stack : overflow)
-			if (!stack.isEmpty())
-				stacks.add(stack);
-		if (stacks.isEmpty())
-			return false;
-		for (ItemStack stack : stacks)
-			if (!TargetInteraction.insert(level, target, stack.copy(), true)
-				.tookAll(stack))
-				return false;
-		IItemHandler handler = TargetInteraction.handler(level, target);
-		if (handler == null)
-			return true;
-		int total = 0;
-		for (ItemStack stack : stacks) {
-			if (spaceFor(handler, stack) < stack.getCount())
-				return false;
-			total += stack.getCount();
-		}
-		return freeSpace(handler) >= total;
-	}
-
-	/** 这种物品在那个容器里**能用**的空位（空格 + 同种物品那一格的剩余量）。 */
-	private static int spaceFor(IItemHandler handler, ItemStack stack) {
-		int space = 0;
-		for (int slot = 0; slot < handler.getSlots(); slot++) {
-			ItemStack stored = handler.getStackInSlot(slot);
-			int limit = Math.min(handler.getSlotLimit(slot), Math.max(1, stored.isEmpty() ? stack.getMaxStackSize()
-				: stored.getMaxStackSize()));
-			if (stored.isEmpty())
-				space += limit;
-			else if (ItemStack.isSameItemSameComponents(stored, stack))
-				space += Math.max(0, limit - stored.getCount());
-		}
-		return space;
-	}
-
-	/** 容器的**总**空位（不分物品种类，用来发现"两种物品抢同一个空格"）。 */
-	private static int freeSpace(IItemHandler handler) {
-		int free = 0;
-		for (int slot = 0; slot < handler.getSlots(); slot++) {
-			ItemStack stored = handler.getStackInSlot(slot);
-			int limit = Math.min(handler.getSlotLimit(slot), Math.max(1, stored.isEmpty() ? 64 : stored.getMaxStackSize()));
-			free += Math.max(0, limit - stored.getCount());
-		}
-		return free;
 	}
 
 	/**

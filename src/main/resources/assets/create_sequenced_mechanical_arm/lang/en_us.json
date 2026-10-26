@@ -115,7 +115,7 @@
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_coords": "Relative to the origin: world position minus origin",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_count": "How many to move (1-64)",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_count_mode": "At most = move what there is; exactly = fail if short",
-  "create_sequenced_mechanical_arm.gui.editor.hint.entry_unload_mode": "As much as possible: anything in counts / All: everything must fit",
+  "create_sequenced_mechanical_arm.gui.editor.hint.entry_unload_mode": "As much as possible: whatever fits goes in / All: everything must fit at once, otherwise nothing is unloaded and the arm stays put",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_timeout": "Retry window in ticks (0-120); 0 = go at once",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_on_success": "Carry on, or jump somewhere",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_on_timeout": "After the retry window; empty = retry forever",

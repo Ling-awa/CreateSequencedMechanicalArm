@@ -1,5 +1,8 @@
 package io.github.Ling.create_sequenced_mechanical_arm.interaction;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.jetbrains.annotations.Nullable;
 
 import com.simibubi.create.content.kinetics.mechanicalArm.ArmInteractionPoint;
@@ -195,6 +198,177 @@ public final class TargetInteraction {
 		if (handler == null)
 			return new Insert(stack, "目标没有物品能力");
 		return new Insert(ItemHandlerHelper.insertItem(handler, stack, simulate), null);
+	}
+
+	/**
+	 * 拿"容量账本"要找的那口容器 —— 与 {@link #insert} 实际写进的<b>同一个对象</b>。
+	 *
+	 * <p>顺序：本格的能力 → 漏斗背后那个容器。漏斗自己<b>没有</b>通用物品能力
+	 * （{@code FunnelBlockEntity} 只注册了 {@link InvManipulationBehaviour}），
+	 * 但它插入时写的是 {@code behaviour.getInventory()} ——
+	 * 所以这里必须走同一条，否则"漏斗 + 箱子"这种最常见的卸货目标会被当成"容量未知"。
+	 *
+	 * <p>⚠️ 行为对象对背后容器的引用是**缓存**（{@code CapManipulationBehaviourBase:102-116}，
+	 * lazyTickRate = 5）：刚放下的漏斗还没 tick 过、缓存是空的。这里补一次
+	 * {@code findNewCapability()}，与 {@link #insert} 里那段是同一个理由。
+	 */
+	@Nullable
+	public static IItemHandler capacityHandler(Level level, BlockPos pos) {
+		IItemHandler direct = handler(level, pos);
+		if (direct != null)
+			return direct;
+		InvManipulationBehaviour inserter = manipulation(level, pos);
+		if (inserter == null)
+			return null;
+		if (!inserter.hasInventory())
+			inserter.findNewCapability();
+		return inserter.getInventory();
+	}
+
+	/**
+	 * 容量预演的结论（见 {@link #capacityFor}）。
+	 *
+	 * @param fitsAny 至少有一摞能<b>放进一点</b>（「尽可能多」卸货的动身闸门）
+	 * @param fitsAll <b>全部</b>都塞得进去（「全部」卸货的原子闸门）
+	 * @param blockedReason 被挡下的具体原因（漏斗模式 / 红石 / 过滤器 / 背后没有容器）；不是被挡就是 {@code null}
+	 */
+	public record Capacity(boolean fitsAny, boolean fitsAll, @Nullable String blockedReason) {
+	}
+
+	/**
+	 * 这些物品能不能<b>一次性全部</b>放进这一格目标 —— 只看模拟，一个字节都不改。
+	 *
+	 * <p>两层判据，缺一不可：
+	 * <ol>
+	 *   <li><b>逐摞走真实插入路径</b>（{@link #insert} + {@code simulate}）：Create 交互点的特殊规则
+	 *       （烈焰人只收燃料、漏斗过滤器、岩浆桶换空桶…）只有真的递过去才知道；</li>
+	 *   <li><b>在影子容器里分配一遍</b>（{@link SimulationHandler}）：第 ① 层问的是
+	 *       "每一摞**各自**都放得下"，而多摞不同物品会<b>抢同一个空格</b> ——
+	 *       目标只剩两格、要放三种东西时，逐摞模拟全都通过，真搬却只能进去两摞。
+	 *       这一层把容器当前内容复制一份、用与真实插入同一个算法分配，于是"装不下"能在
+	 *       <b>臂伸过去之前</b>就说清楚（用户 2026-10-24：<i>"先判定装不装的下，再看要不要卸货"</i>）。</li>
+	 * </ol>
+	 *
+	 * <p>⚠️ <b>唯一会偏乐观的地方</b>：拿不到容器本身时（烈焰人 / 营火 / 重生锚 / 堆肥桶这类
+	 * <b>没有物品能力</b>的特殊交互点）只有第 ① 层。它们各自只存一格/一份，
+	 * "两摞同种都要塞进去"会被误判成放得下。漏斗类目标<b>不在此列</b> ——
+	 * 它的容器由 {@link #capacityHandler} 从行为对象里取出来。
+	 */
+	public static Capacity capacityFor(Level level, BlockPos pos, List<ItemStack> stacks) {
+		if (level == null)
+			return new Capacity(false, false, "世界未加载");
+		List<ItemStack> incoming = new ArrayList<>();
+		for (ItemStack stack : stacks)
+			if (!stack.isEmpty())
+				incoming.add(stack);
+		if (incoming.isEmpty())
+			return new Capacity(false, false, null);
+		boolean fitsAny = false;
+		boolean fitsAll = true;
+		String blockedReason = null;
+		for (ItemStack stack : incoming) {
+			Insert result = insert(level, pos, stack.copy(), true);
+			if (result.blockedReason() != null) {
+				// 被挡下的不算"能放"，但挡下的理由比"盛不下"具体得多，优先报它
+				if (blockedReason == null)
+					blockedReason = result.blockedReason();
+				fitsAll = false;
+				continue;
+			}
+			if (result.madeProgress(stack))
+				fitsAny = true;
+			if (!result.tookAll(stack))
+				fitsAll = false;
+		}
+		if (!fitsAll)
+			return new Capacity(fitsAny, false, blockedReason);
+		IItemHandler handler = capacityHandler(level, pos);
+		if (handler == null)
+			return new Capacity(true, true, null); // 特殊交互点：只能信上面那一层（见 javadoc 的 ⚠️）
+		SimulationHandler shadow = new SimulationHandler(handler);
+		for (ItemStack stack : incoming)
+			if (!ItemHandlerHelper.insertItemStacked(shadow, stack.copy(), false)
+				.isEmpty())
+				return new Capacity(true, false, null);
+		return new Capacity(true, true, null);
+	}
+
+	/**
+	 * 只读的<b>影子容器</b>：把真实容器的内容复制一份，插入只写复制品 ——
+	 * 于是"多摞物品互相抢空格"可以在不动真容器、也不改任何真实状态的前提下算准。
+	 *
+	 * <p>插入算法与 {@link ItemHandlerHelper#insertItemStacked} 一致（同种并堆、异种占空格，
+	 * 每格上限 = {@code min(物品堆叠上限, 槽位上限)}）—— 因为漏斗那条路真正调的就是它
+	 * （{@code InvManipulationBehaviour.insert}）。
+	 *
+	 * <p>"这一格收不收这个物品"由真实容器的 {@link IItemHandler#isItemValid} 回答
+	 * （箱子 / 保险箱 / 漏斗背后那口缸都是它）。⚠️ 极少数自定义容器"insertItem 会收、
+	 * isItemValid 说不收"，这里按不收算 —— 偏保守的方向：结果是"拒绝卸货"，不会"卸了一半"。
+	 */
+	private static final class SimulationHandler implements IItemHandler {
+
+		private final IItemHandler real;
+		private final ItemStack[] slots;
+
+		SimulationHandler(IItemHandler real) {
+			this.real = real;
+			this.slots = new ItemStack[real.getSlots()];
+			for (int slot = 0; slot < slots.length; slot++) {
+				ItemStack stored = real.getStackInSlot(slot);
+				slots[slot] = stored.isEmpty() ? ItemStack.EMPTY : stored.copy();
+			}
+		}
+
+		@Override
+		public int getSlots() {
+			return slots.length;
+		}
+
+		@Override
+		public ItemStack getStackInSlot(int slot) {
+			return slot >= 0 && slot < slots.length ? slots[slot] : ItemStack.EMPTY;
+		}
+
+		@Override
+		public int getSlotLimit(int slot) {
+			return slot >= 0 && slot < slots.length ? real.getSlotLimit(slot) : 0;
+		}
+
+		@Override
+		public boolean isItemValid(int slot, ItemStack stack) {
+			return slot >= 0 && slot < slots.length && real.isItemValid(slot, stack);
+		}
+
+		@Override
+		public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+			if (stack.isEmpty() || slot < 0 || slot >= slots.length || !isItemValid(slot, stack))
+				return stack;
+			ItemStack stored = slots[slot];
+			if (!stored.isEmpty()) {
+				if (!ItemStack.isSameItemSameComponents(stored, stack))
+					return stack;
+				int limit = Math.min(getSlotLimit(slot), stored.getMaxStackSize());
+				int space = limit - stored.getCount();
+				if (space <= 0)
+					return stack;
+				int moved = Math.min(space, stack.getCount());
+				if (!simulate)
+					slots[slot] = stored.copyWithCount(stored.getCount() + moved);
+				return stack.copyWithCount(stack.getCount() - moved);
+			}
+			int moved = Math.min(Math.min(getSlotLimit(slot), stack.getMaxStackSize()), stack.getCount());
+			if (moved <= 0)
+				return stack;
+			if (!simulate)
+				slots[slot] = stack.copyWithCount(moved);
+			return stack.copyWithCount(stack.getCount() - moved);
+		}
+
+		/** 影子容器只用来算"放得下多少"，不参与抽取。 */
+		@Override
+		public ItemStack extractItem(int slot, int amount, boolean simulate) {
+			return ItemStack.EMPTY;
+		}
 	}
 
 	/**

@@ -7196,6 +7196,8 @@ public class SequencedArmSelfTest {
 		boolean itemSwaps = false;
 		boolean unloadOrder = false;
 		boolean atomicAll = false;
+		boolean gateBeforeMove = false;
+		boolean asMuchUnloads = false;
 		boolean premise = false;
 		String orderText = "";
 		String detail = "";
@@ -7395,6 +7397,76 @@ public class SequencedArmSelfTest {
 					atomicAll = filled && dirtLeft == 2 && chestFilled == 1;
 					detail += "；原子·全部（箱子只剩 1 格）溢出剩余=" + dirtLeft + " 末格还是 63 个石头="
 						+ (chestFilled == 1);
+
+					// ⑤ 容量闸门必须在**动身之前**（用户 2026-10-24 第二次实测：
+					//    "它仍然会卸货给装不下全部的容器…我想要的是它会先判定装不装的下，再看要不要卸货，
+					//    臂也没有伸过去尝试"）。
+					//    这一格设成箱子只留 **2 个空位**，溢出里放**三摞不同物品** ——
+					//    逐摞单独模拟都放得下（每摞都只占一格），加起来放不下（第三摞没地方）。
+					//    期望：「全部」 ⇒ 一件都不卸，而且**臂根本没伸过去**（movingOffset 没被 beginMove 改写）。
+					//    反证三条：
+					//    ① 把 preCheckFailure 里的 unloadGate 删掉（只在 unload() 里判）⇒ 臂会飞过去；
+					//    ② 把 capacityFor 第 ② 层（影子容器）删掉 ⇒ 会卸进去 2 件（逐摞模拟全过）；
+					//    ③ 把 capacityHandler 里的漏斗分支删掉 ⇒ 漏斗（没有通用物品能力）只能靠第 ① 层 ⇒ 同样卸进去 2 件。
+					level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+					Container crowded = level.getBlockEntity(chestPos) instanceof Container c3 ? c3 : null;
+					boolean crowdedOk = crowded != null && crowded.getContainerSize() >= 3;
+					int freeFrom = crowdedOk ? crowded.getContainerSize() - 2 : 0;
+					if (crowdedOk) {
+						// ⚠️ 必须**先清空**：上一段（④）把同一口箱子塞满了，而 `setBlockAndUpdate` 对
+						//    同一个方块状态是**空操作**（方块实体原样留着）—— 不清空的话"只剩 2 格"就不成立，
+						//    自检会退化成"箱子全满"，那一条就白测了（第一版就是这么写的）。
+						for (int slot = 0; slot < crowded.getContainerSize(); slot++)
+							crowded.setItem(slot, ItemStack.EMPTY);
+						for (int slot = 0; slot < freeFrom; slot++)
+							crowded.setItem(slot, new ItemStack(Items.STONE, 64));
+					}
+					arm.getOverflow()
+						.clear();
+					arm.getOverflow()
+						.add(new ItemStack(Items.DIRT, 2)); // 先进
+					arm.getOverflow()
+						.add(new ItemStack(Items.GRASS_BLOCK)); // 中间
+					arm.getOverflow()
+						.add(new ItemStack(Items.SAND)); // 后进 ⇒ 栈顶，第一个卸
+					entry.unloadMode = ArmProgramEntry.UnloadMode.ALL;
+					arm.setProgram(program);
+					BlockPos untouched = new BlockPos(9, 9, 9);
+					arm.movingOffset = untouched; // 哨兵：一动身就会被 beginMove 改写
+					for (int i = 0; i < 6; i++) {
+						arm.runtime.tick(arm);
+						arm.chasedPointProgress = 1f;
+					}
+					int gateLeft = arm.getOverflow()
+						.stream()
+						.mapToInt(ItemStack::getCount)
+						.sum();
+					boolean roomKeptEmpty = crowdedOk && crowded.getItem(freeFrom)
+						.isEmpty() && crowded.getItem(freeFrom + 1)
+							.isEmpty();
+					boolean stayedHome = untouched.equals(arm.movingOffset);
+					gateBeforeMove = crowdedOk && gateLeft == 4 && roomKeptEmpty && stayedHome;
+					detail += "；闸门·全部（箱子只剩 2 格 / 三摞不同物品）溢出剩余=" + gateLeft + " 两格仍空=" + roomKeptEmpty
+						+ " 臂没动身=" + stayedHome;
+
+					// ⑥ 同一口箱子、同一堆溢出，换成「尽可能多」：**该卸的照卸** ——
+					//    栈式出库先卸沙子（第 1 个空格）、再卸草方块（第 2 个），泥土放不下就留在溢出里。
+					//    这一条是上面那道闸门的反面对照：闸门只能拦「全部」，不能把「尽可能多」也一起拦掉。
+					entry.unloadMode = ArmProgramEntry.UnloadMode.AS_MUCH;
+					arm.setProgram(program);
+					for (int i = 0; i < 6; i++) {
+						arm.runtime.tick(arm);
+						arm.chasedPointProgress = 1f;
+					}
+					int anyLeft = arm.getOverflow()
+						.stream()
+						.mapToInt(ItemStack::getCount)
+						.sum();
+					boolean landedInOrder = crowdedOk && crowded.getItem(freeFrom)
+						.is(Items.SAND) && crowded.getItem(freeFrom + 1)
+							.is(Items.GRASS_BLOCK);
+					asMuchUnloads = crowdedOk && anyLeft == 2 && landedInOrder;
+					detail += "；闸门·尽可能多 溢出剩余=" + anyLeft + " 按栈式顺序落格=" + landedInOrder;
 				}
 			}
 		} catch (Throwable t) {
@@ -7406,9 +7478,10 @@ public class SequencedArmSelfTest {
 		}
 
 		LOGGER.info("[selftest] 交换与栈式出库: 交换={} 空手取回={} 臂手空时不动作={} ｜ 泥土先合并={} 出库顺序倒着={} "
-			+ "取一组拿到栈顶={} 空手真取到了={} 卸货顺序一致={} ｜ 分发·空手放行={} 潜行取溢出={} 空手取臂手={} 持物即交换={} （{}）",
+			+ "取一组拿到栈顶={} 空手真取到了={} 卸货顺序一致={} ｜ 分发·空手放行={} 潜行取溢出={} 空手取臂手={} 持物即交换={} "
+			+ "｜ 卸货闸门在动身之前={} 尽可能多照卸={} （{}）",
 			exchanged, tookHeld, emptyStaysEmpty, premise, stackOrder, takesTop, handGotTop, unloadOrder,
-			emptyHandFallsThrough, sneakTakesOverflow, plainTakeHeld, itemSwaps, detail);
+			emptyHandFallsThrough, sneakTakesOverflow, plainTakeHeld, itemSwaps, gateBeforeMove, asMuchUnloads, detail);
 		if (!exchanged)
 			LOGGER.error("[selftest] 右键交换没有整组互换（臂手与玩家手上的东西对不上）");
 		if (!tookHeld)
@@ -7428,6 +7501,12 @@ public class SequencedArmSelfTest {
 			LOGGER.error("[selftest] 卸货没有走同一个出库顺序（箱子里的落格顺序应当是 石头 → 草方块 → 泥土）：{}", detail);
 		if (!atomicAll)
 			LOGGER.error("[selftest] 「全部」卸货不是原子的：目标盛不下全部时仍然卸进去了一部分（{}）", detail);
+		if (!gateBeforeMove)
+			LOGGER.error("[selftest] 「全部」卸货的容量闸门不在动身之前：目标一次盛不下全部，臂却仍然伸了过去"
+				+ "（或者顺手卸进去了一部分）—— 用户口径是「先判定装不装的下，再看要不要卸货」（{}）", detail);
+		if (!asMuchUnloads)
+			LOGGER.error("[selftest] 「尽可能多」卸货被那道闸门连带拦掉了：放得下的部分也没卸"
+				+ "（应当是 沙子 → 草方块 落格、泥土留在溢出里）（{}）", detail);
 		// ——— 分发路径（用户实测的那个 bug 就出在这三行）———
 		if (!emptyHandFallsThrough)
 			LOGGER.error("[selftest] 空手调 useItemOn 没有返回 PASS_TO_DEFAULT_BLOCK_INTERACTION —— "

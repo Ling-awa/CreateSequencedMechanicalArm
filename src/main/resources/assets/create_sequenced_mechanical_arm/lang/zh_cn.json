@@ -115,7 +115,7 @@
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_coords": "相对于原点的坐标，等于真实坐标减去原点坐标",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_count": "一次搬几个（1–64）",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_count_mode": "小于等于 = 有多少动多少；等于 = 凑不够就算失败",
-  "create_sequenced_mechanical_arm.gui.editor.hint.entry_unload_mode": "尽可能多：放进去就算成功；全部：必须全部放进去",
+  "create_sequenced_mechanical_arm.gui.editor.hint.entry_unload_mode": "尽可能多：能放多少放多少；全部：必须一次全部装下，装不下就不卸（臂也不伸过去）",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_timeout": "失败后重试多久（0–120）；0 = 立刻走去向",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_on_success": "成功后继续往下，或跳到别处",
   "create_sequenced_mechanical_arm.gui.editor.hint.entry_on_timeout": "时限用完后走去向；留空 = 一直重试",
