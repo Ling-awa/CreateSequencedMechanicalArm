@@ -66,6 +66,9 @@ public class EditorSelfCheck {
 			logChecked("JEI 联动", io.github.Ling.create_sequenced_mechanical_arm.compat.jei.ArmJeiSelfCheck::selfCheck);
 			// 物品描述（Create 那套"按住 Shift 查看"）：描述键两边齐不齐、条件编号连不连续
 			logChecked("物品描述", () -> ItemTooltips.selfCheck(mc));
+			// .sma 编写手册（中英两份）：资源在不在、能不能落到 sequenced_arm/docs/
+			logChecked("sma 手册",
+				io.github.Ling.create_sequenced_mechanical_arm.program.SmaDocs::selfCheck);
 		} finally {
 			running = false; // 异常也要复位：不复位就等于整个游戏静音（UI 那一类）
 		}

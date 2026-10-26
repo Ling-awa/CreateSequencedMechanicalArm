@@ -7,6 +7,7 @@ import io.github.Ling.create_sequenced_mechanical_arm.client.ItemTooltips;
 import io.github.Ling.create_sequenced_mechanical_arm.client.OperationSelectionOverlay;
 import io.github.Ling.create_sequenced_mechanical_arm.client.ProgramImportScreen;
 import io.github.Ling.create_sequenced_mechanical_arm.client.ponder.ArmPonderPlugin;
+import io.github.Ling.create_sequenced_mechanical_arm.program.SmaDocs;
 
 import net.createmod.ponder.foundation.PonderIndex;
 import net.minecraft.resources.ResourceLocation;
@@ -36,6 +37,10 @@ public class SequencedArmClient {
 		// TooltipModifier 注册表。正文全在语言文件里（键 = descriptionId + ".tooltip.*"），
 		// 为什么是"注册修饰器"而不是自己写 tooltip 事件，见 client/ItemTooltips 的类注释。
 		event.enqueueWork(ItemTooltips::register);
+		// .sma 编写手册：缺哪份补哪份（只补不覆盖，写不出来只记日志）。
+		// 为什么在客户端：脚本本身就属于玩家本机（见 program/ScriptFiles 的类注释），
+		// 专用服务器上没有脚本文件，手册跟着没有意义。
+		event.enqueueWork(SmaDocs::ensure);
 	}
 
 	@SubscribeEvent

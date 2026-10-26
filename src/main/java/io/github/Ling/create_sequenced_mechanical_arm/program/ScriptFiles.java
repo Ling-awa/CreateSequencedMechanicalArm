@@ -37,6 +37,14 @@ public final class ScriptFiles {
 	/** 相对游戏根目录的脚本目录（{@code run/sequenced_arm/scripts/}）。日志与断言都念这一串。 */
 	public static final String DIRECTORY = "sequenced_arm/scripts";
 
+	/**
+	 * 相对游戏根目录的**文档目录**（{@code run/sequenced_arm/docs/}）——
+	 * 里面放给玩家的 `.sma` 编写手册（中英各一份，启动时缺哪份补哪份，见 {@link SmaDocs}）。
+	 * 与脚本目录是**兄弟**而不是子目录：手册不是脚本，混在一起会让脚本列表 / 上传 / 扫描
+	 * 都要额外过滤一遍。
+	 */
+	public static final String DOCS_DIRECTORY = "sequenced_arm/docs";
+
 	/** 扩展名（PLAN.md §17：盘上存的就是这串文本，所以后缀与语言同名）。 */
 	public static final String EXTENSION = ".sma";
 
@@ -76,6 +84,18 @@ public final class ScriptFiles {
 		return FMLPaths.GAMEDIR.get()
 			.resolve("sequenced_arm")
 			.resolve("scripts");
+	}
+
+	/**
+	 * 文档目录：同一次解析（游戏根目录 {@code run/}）下的 {@code sequenced_arm/docs}。
+	 *
+	 * <p>与 {@link #directory()} **共用同一层父目录**是为了让玩家一眼看到"脚本和它的手册挨着"；
+	 * 具体的写入逻辑（缺哪份补哪份）在 {@link SmaDocs}。
+	 */
+	public static Path docsDirectory() {
+		return FMLPaths.GAMEDIR.get()
+			.resolve("sequenced_arm")
+			.resolve("docs");
 	}
 
 	/** 名字是否合法（见 {@link #NAME}）。{@code null} / 空串一律不合法。 */
