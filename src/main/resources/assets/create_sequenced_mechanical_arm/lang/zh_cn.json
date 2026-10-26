@@ -337,6 +337,7 @@
   "create_sequenced_mechanical_arm.gui.fail.nothing_to_unload": "臂内没有可卸出的物品",
   "create_sequenced_mechanical_arm.gui.fail.unload_refused": "目标拒绝接收",
   "create_sequenced_mechanical_arm.gui.fail.unload_partial": "目标拒绝接收（没卸完）",
+  "create_sequenced_mechanical_arm.gui.fail.unload_needs_room": "目标盛不下全部（一件都没卸）",
   "create_sequenced_mechanical_arm.gui.fail.no_applicator": "手上没有应用物",
   "create_sequenced_mechanical_arm.gui.fail.world_unloaded": "世界未加载",
   "create_sequenced_mechanical_arm.gui.fail.carrier_empty": "载具上没有可加工的物品",

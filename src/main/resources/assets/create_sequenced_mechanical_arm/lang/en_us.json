@@ -337,6 +337,7 @@
   "create_sequenced_mechanical_arm.gui.fail.nothing_to_unload": "Nothing to unload",
   "create_sequenced_mechanical_arm.gui.fail.unload_refused": "Target refuses",
   "create_sequenced_mechanical_arm.gui.fail.unload_partial": "Target refused (not finished)",
+  "create_sequenced_mechanical_arm.gui.fail.unload_needs_room": "Not enough room for all of it (nothing unloaded)",
   "create_sequenced_mechanical_arm.gui.fail.no_applicator": "Nothing in hand to apply",
   "create_sequenced_mechanical_arm.gui.fail.world_unloaded": "World not loaded",
   "create_sequenced_mechanical_arm.gui.fail.carrier_empty": "Nothing to process on the carrier",

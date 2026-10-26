@@ -7195,6 +7195,7 @@ public class SequencedArmSelfTest {
 		boolean plainTakeHeld = false;
 		boolean itemSwaps = false;
 		boolean unloadOrder = false;
+		boolean atomicAll = false;
 		boolean premise = false;
 		String orderText = "";
 		String detail = "";
@@ -7362,6 +7363,38 @@ public class SequencedArmSelfTest {
 						&& chest.getItem(2)
 							.is(Items.DIRT);
 					detail = "箱子前三格=" + (chest == null ? "没有箱子" : stackNames(chest));
+
+					// ④ 「全部」是**原子**的（用户 2026-10-24）：箱子只剩 1 个空位、溢出里有 2 件
+					//    ⇒ 必须**一件都不卸**（NO_ROOM），箱子里的东西一格都不能变。
+					//    反证：把 unload() 里那道 `if (fitsAll)` 闸门去掉（先搬再判）⇒ 这里会看到
+					//    箱子的空位被塞进 1 件 ⇒ atomicAll=false。
+					level.setBlockAndUpdate(chestPos, Blocks.CHEST.defaultBlockState());
+					Container full = level.getBlockEntity(chestPos) instanceof Container c2 ? c2 : null;
+					boolean filled = full != null && full.getContainerSize() > 0;
+					if (filled) {
+						int last = full.getContainerSize() - 1;
+						for (int slot = 0; slot < last; slot++)
+							full.setItem(slot, new ItemStack(Items.STONE, 64));
+						full.setItem(last, new ItemStack(Items.STONE, 63)); // 只剩 1 个空位
+					}
+					arm.getOverflow()
+						.clear();
+					arm.itemHandler()
+						.insertIntoOverflow(new ItemStack(Items.DIRT, 2), false);
+					arm.setProgram(program); // 同一个 UNLOAD(ALL) 程序，重新跑
+					for (int i = 0; i < 6; i++) {
+						arm.runtime.tick(arm);
+						arm.chasedPointProgress = 1f;
+					}
+					int dirtLeft = arm.getOverflow()
+						.stream()
+						.mapToInt(ItemStack::getCount)
+						.sum();
+					int chestFilled = filled && full.getItem(full.getContainerSize() - 1)
+						.getCount() == 63 ? 1 : 0;
+					atomicAll = filled && dirtLeft == 2 && chestFilled == 1;
+					detail += "；原子·全部（箱子只剩 1 格）溢出剩余=" + dirtLeft + " 末格还是 63 个石头="
+						+ (chestFilled == 1);
 				}
 			}
 		} catch (Throwable t) {
@@ -7393,6 +7426,8 @@ public class SequencedArmSelfTest {
 			LOGGER.error("[selftest] 空手潜行右键没有真的取到东西（或者取得的不是栈顶那一格）");
 		if (!unloadOrder)
 			LOGGER.error("[selftest] 卸货没有走同一个出库顺序（箱子里的落格顺序应当是 石头 → 草方块 → 泥土）：{}", detail);
+		if (!atomicAll)
+			LOGGER.error("[selftest] 「全部」卸货不是原子的：目标盛不下全部时仍然卸进去了一部分（{}）", detail);
 		// ——— 分发路径（用户实测的那个 bug 就出在这三行）———
 		if (!emptyHandFallsThrough)
 			LOGGER.error("[selftest] 空手调 useItemOn 没有返回 PASS_TO_DEFAULT_BLOCK_INTERACTION —— "
@@ -8364,25 +8399,29 @@ public class SequencedArmSelfTest {
 		if (!defaultModeSilent)
 			problems.add("卸货的默认模式（尽可能多）被写进了文本 —— 默认值不该出现在脚本里");
 
-		// ⑩b 卸货成败的**真值表**（用户 2026-10-24 口径：失败只在"库存为空 / 目标放不进"；
-		//     尽可能多 = 放进去就算成功，全部 = 必须全放进去）。判据只有 unloadOutcome 一处。
-		boolean table = ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, true, 0, 0)
+		// ⑩b 卸货成败的**真值表**（用户 2026-10-24 口径）：
+		//     失败只在"库存为空 / 目标放不进"；尽可能多 = 放进去就算成功；
+		//     **全部 = 原子**：目标一次盛不下全部 ⇒ 一件都不卸、直接失败（NO_ROOM）。判据只有 unloadOutcome 一处。
+		boolean table = ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, true, true, 0, 0)
 			== ProgramRuntime.UnloadOutcome.NOTHING_TO_UNLOAD
-			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, true, 0, 0)
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, true, true, 0, 0)
 				== ProgramRuntime.UnloadOutcome.NOTHING_TO_UNLOAD
-			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, true, 5, 5)
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, true, true, 5, 5)
 				== ProgramRuntime.UnloadOutcome.SUCCEED
-			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, true, 5, 5)
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, true, true, 5, 5)
 				== ProgramRuntime.UnloadOutcome.SUCCEED
-			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, false, 3, 3)
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, false, true, 3, 3)
 				== ProgramRuntime.UnloadOutcome.SUCCEED
-			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, false, 3, 3)
+			// ★ 核心：全部模式 + 闸门没过 + 一件没搬 ⇒ NO_ROOM（原子失败，绝不是"卸进去一部分"）
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, false, false, 0, 0)
+				== ProgramRuntime.UnloadOutcome.NO_ROOM
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, false, true, 3, 3)
 				== ProgramRuntime.UnloadOutcome.CONTINUE
-			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, false, 0, 0)
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.AS_MUCH, false, true, 0, 0)
 				== ProgramRuntime.UnloadOutcome.REFUSED
-			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, false, 0, 0)
+			&& ProgramRuntime.unloadOutcome(ArmProgramEntry.UnloadMode.ALL, false, true, 0, 0)
 				== ProgramRuntime.UnloadOutcome.PARTIAL;
-		LOGGER.info("[selftest] 卸货真值表: 八格全对={}（尽可能多=放进去就算成功；全部=必须全放进去）", table);
+		LOGGER.info("[selftest] 卸货真值表: 九格全对={}（尽可能多=放进去就算成功；全部=目标一次盛不下就一件不卸）", table);
 		if (!table)
 			problems.add("卸货的成败判据偏离了口径（把 unloadOutcome 里两档的差别改掉就会红）");
 

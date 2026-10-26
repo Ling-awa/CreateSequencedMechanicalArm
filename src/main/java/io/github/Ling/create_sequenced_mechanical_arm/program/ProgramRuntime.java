@@ -1538,47 +1538,133 @@ public class ProgramRuntime {
 	private void unload(SequencedArmBlockEntity arm, ArmProgramTask task, ArmProgramEntry entry) {
 		BlockPos target = arm.getBlockPos()
 			.offset(offsetOf(arm, entry));
-		int moved = arm.getOverflow()
-			.isEmpty() ? 0 : unloadRound(arm, target, entry);
+		boolean emptyAtEntry = arm.getOverflow()
+			.isEmpty();
+		boolean fitsAll = true;
+		int moved = 0;
+		if (!emptyAtEntry) {
+			if (entry.unloadMode == UnloadMode.ALL) {
+				// ★ 「全部」= **原子**（用户 2026-10-24）：目标一次性盛不下全部 ⇒ **一件都不卸**，
+				//   直接按失败处理（之后走重试窗口 / 失败后去向）。所以这里先过闸门、再真搬。
+				fitsAll = fitsEverything(arm.getLevel(), target, arm.getOverflow());
+			}
+			if (fitsAll)
+				moved = unloadRound(arm, target, entry);
+		}
 		unloadMoved += moved;
 		switch (unloadOutcome(entry.unloadMode, arm.getOverflow()
-			.isEmpty(), moved, unloadMoved)) {
+			.isEmpty(), fitsAll, moved, unloadMoved)) {
 			case CONTINUE -> {
-				// 「全部」模式这一轮有进展但还没搬空 ⇒ 什么都不做，下一 tick 接着搬
+				// 「全部」这一轮有进展但还没搬空 ⇒ 什么都不做，下一 tick 接着搬
 			}
 			case SUCCEED -> succeed(arm, task, entry);
 			case NOTHING_TO_UNLOAD -> handleFailure(arm, task, entry, FailText.of("nothing_to_unload"));
 			case REFUSED -> handleFailure(arm, task, entry, FailText.of("unload_refused"));
+			case NO_ROOM -> handleFailure(arm, task, entry, FailText.of("unload_needs_room"));
 			case PARTIAL -> handleFailure(arm, task, entry, FailText.of("unload_partial"));
 		}
 	}
 
 	/** 一轮卸货之后的结论（见 {@link #unloadOutcome}）。public 是给启动自检断言用的。 */
 	public enum UnloadOutcome {
-		CONTINUE, SUCCEED, NOTHING_TO_UNLOAD, REFUSED, PARTIAL
+		CONTINUE, SUCCEED, NOTHING_TO_UNLOAD, REFUSED, NO_ROOM, PARTIAL
 	}
 
 	/**
-	 * <b>卸货的成败判据只此一处</b>（用户 2026-10-24 的口径）：失败只发生在两件事上 ——
-	 * **库存为空**（这一条一件都没搬过）、**目标放不进去**；而两档模式的差别只在"放入多少算成"：
+	 * <b>卸货的成败判据只此一处</b>（用户 2026-10-24 的口径）。失败只发生在两件事上 ——
+	 * **库存为空**（这一条一件都没搬过）、**目标放不进去**；两档模式的差别只在"放入多少算成"：
 	 *
 	 * <table border="1">
-	 * <tr><th>情形</th><th>尽可能多（默认）</th><th>全部</th></tr>
+	 * <tr><th>情形</th><th>尽可能多（默认）</th><th>全部（原子）</th></tr>
 	 * <tr><td>库存本来就空、这一条也没搬过</td><td>失败 nothing_to_unload</td><td>失败 nothing_to_unload</td></tr>
 	 * <tr><td>搬空了</td><td>成功</td><td>成功</td></tr>
-	 * <tr><td>搬进去一些、还有剩</td><td><b>成功</b>（剩下的留在溢出里）</td><td>继续搬（下一 tick）</td></tr>
-	 * <tr><td>一件都搬不进去、还有剩</td><td>失败 unload_refused</td><td>失败 unload_partial</td></tr>
+	 * <tr><td>搬进去一些、还有剩</td><td><b>成功</b>（剩下的留在溢出里）</td><td>（原子模式不会走到这里）</td></tr>
+	 * <tr><td>目标一次盛不下全部</td><td>—（能塞多少塞多少）</td><td><b>失败 unload_needs_room，一件都不卸</b></td></tr>
+	 * <tr><td>一件都搬不进去、还有剩</td><td>失败 unload_refused</td><td>失败 unload_partial（兜底）</td></tr>
 	 * </table>
 	 *
 	 * <p>抽成纯函数是为了让自检能直接对这张真值表打断言 —— 否则"只要放进去就算成功"这种判据
 	 * 只能靠肉眼看游戏，改错了没人拦。
+	 *
+	 * @param fitsAll 「全部」模式那道理化闸门（{@link #fitsEverything}）过了没有；其它模式恒 true
 	 */
-	public static UnloadOutcome unloadOutcome(UnloadMode mode, boolean emptyNow, int movedThisRound, int movedSinceEntry) {
+	public static UnloadOutcome unloadOutcome(UnloadMode mode, boolean emptyNow, boolean fitsAll, int movedThisRound,
+		int movedSinceEntry) {
 		if (emptyNow)
 			return movedSinceEntry > 0 ? UnloadOutcome.SUCCEED : UnloadOutcome.NOTHING_TO_UNLOAD;
-		if (movedThisRound > 0)
-			return mode == UnloadMode.ALL ? UnloadOutcome.CONTINUE : UnloadOutcome.SUCCEED;
-		return mode == UnloadMode.ALL ? UnloadOutcome.PARTIAL : UnloadOutcome.REFUSED;
+		if (mode == UnloadMode.ALL) {
+			// 闸门没过、又一件没搬 ⇒ 就是"目标盛不下全部"（原子失败）
+			if (!fitsAll && movedThisRound == 0)
+				return UnloadOutcome.NO_ROOM;
+			// 闸门过了但这一轮没搬空（极端情况：模拟与真实之间出现了竞态）⇒ 继续 / 兜底失败
+			return movedThisRound > 0 ? UnloadOutcome.CONTINUE : UnloadOutcome.PARTIAL;
+		}
+		return movedThisRound > 0 ? UnloadOutcome.SUCCEED : UnloadOutcome.REFUSED;
+	}
+
+	/**
+	 * 「全部」模式的原子闸门：**目标能不能一次性装下溢出里的全部物品**（只看模拟，不做任何真实插入）。
+	 *
+	 * <p>三道判据，缺一不可：
+	 * <ol>
+	 *   <li><b>逐摞模拟</b>：每一摞单独递过去（{@code simulate=true}）都必须整摞被接住 ——
+	 *       这一层负责 Create 交互点的特殊规则（漏斗模式 / 过滤 / 换物如岩浆桶→空桶）；</li>
+	 *   <li><b>逐类型空位</b>：同种物品只能并进"空格 + 同种那一格"，
+	 *       所以每种物品的总数不能超过它自己能用的空位；</li>
+	 *   <li><b>总空位</b>：不同物品会抢同一个空格 —— 逐摞模拟是"各自都放得下"，
+	 *       加起来未必放得下，所以再要一条"总空位 ≥ 总件数"。</li>
+	 * </ol>
+	 *
+	 * <p>⚠️ 目标的物品能力拿不到时（漏斗类：容器在它行为对象内部）只能信第 ① 层 ——
+	 * 这是这套判据唯一可能偏乐观的地方，写在注释里免得下一个人以为它绝对精确。
+	 */
+	private static boolean fitsEverything(Level level, BlockPos target, List<ItemStack> overflow) {
+		List<ItemStack> stacks = new ArrayList<>();
+		for (ItemStack stack : overflow)
+			if (!stack.isEmpty())
+				stacks.add(stack);
+		if (stacks.isEmpty())
+			return false;
+		for (ItemStack stack : stacks)
+			if (!TargetInteraction.insert(level, target, stack.copy(), true)
+				.tookAll(stack))
+				return false;
+		IItemHandler handler = TargetInteraction.handler(level, target);
+		if (handler == null)
+			return true;
+		int total = 0;
+		for (ItemStack stack : stacks) {
+			if (spaceFor(handler, stack) < stack.getCount())
+				return false;
+			total += stack.getCount();
+		}
+		return freeSpace(handler) >= total;
+	}
+
+	/** 这种物品在那个容器里**能用**的空位（空格 + 同种物品那一格的剩余量）。 */
+	private static int spaceFor(IItemHandler handler, ItemStack stack) {
+		int space = 0;
+		for (int slot = 0; slot < handler.getSlots(); slot++) {
+			ItemStack stored = handler.getStackInSlot(slot);
+			int limit = Math.min(handler.getSlotLimit(slot), Math.max(1, stored.isEmpty() ? stack.getMaxStackSize()
+				: stored.getMaxStackSize()));
+			if (stored.isEmpty())
+				space += limit;
+			else if (ItemStack.isSameItemSameComponents(stored, stack))
+				space += Math.max(0, limit - stored.getCount());
+		}
+		return space;
+	}
+
+	/** 容器的**总**空位（不分物品种类，用来发现"两种物品抢同一个空格"）。 */
+	private static int freeSpace(IItemHandler handler) {
+		int free = 0;
+		for (int slot = 0; slot < handler.getSlots(); slot++) {
+			ItemStack stored = handler.getStackInSlot(slot);
+			int limit = Math.min(handler.getSlotLimit(slot), Math.max(1, stored.isEmpty() ? 64 : stored.getMaxStackSize()));
+			free += Math.max(0, limit - stored.getCount());
+		}
+		return free;
 	}
 
 	/**
