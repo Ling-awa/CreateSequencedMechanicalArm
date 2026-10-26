@@ -84,6 +84,17 @@ versionRange = "${create_version_range}"
 ordering = "AFTER"
 side = "BOTH"
 
+# JEI (item/recipe viewer) is OPTIONAL: when it is present you can drag items from its ingredient
+# list onto the editor's virtual slots (icon / ghost filter item / frequency pair) - see
+# compat/jei/ArmJeiPlugin. Without JEI nothing changes: that plugin class is never loaded, because
+# JEI itself is the one that discovers @JeiPlugin classes.
+[[dependencies."${mod_id}"]]
+modId = "jei"
+type = "optional"
+versionRange = "[19,)"
+ordering = "NONE"
+side = "CLIENT"
+
 # Features are specific properties of the game environment, that you may want to declare you require. This example declares
 # that your mod requires GL version 3.2 or higher. Other features will be added. They are side aware so declaring this won't
 # stop your mod loading on the server for example.

@@ -61,6 +61,9 @@ public class EditorSelfCheck {
 			// 思索场景（注册 / 脚本 / 文案键 / 结构 nbt 四件事，坏掉都是安静的）
 			logChecked("思索场景", () -> io.github.Ling.create_sequenced_mechanical_arm.client.ponder.ArmPonderSelfCheck
 				.selfCheck(mc));
+			// JEI 联动：JEI 发现插件的唯一来源是 NeoForge 的注解扫描数据，问它就等于问 JEI
+			//（不装 JEI 也要能跑，所以那条自检一个 JEI 类型都不引用）
+			logChecked("JEI 联动", io.github.Ling.create_sequenced_mechanical_arm.compat.jei.ArmJeiSelfCheck::selfCheck);
 		} finally {
 			running = false; // 异常也要复位：不复位就等于整个游戏静音（UI 那一类）
 		}

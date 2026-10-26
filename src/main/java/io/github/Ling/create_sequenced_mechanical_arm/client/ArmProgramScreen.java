@@ -59,6 +59,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.core.BlockPos;
@@ -77,6 +78,7 @@ import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -2988,6 +2990,68 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		CatnipServices.NETWORK.sendToServer(new GhostItemSubmitPacket(stack, index));
 	}
 
+	// ————————————————————————— 幽灵槽（JEI 拖拽的外部入口） —————————————————————————
+
+	/**
+	 * 幽灵槽在 {@code menu.slots} 里的起始下标：前 36 个是玩家背包，之后才是幽灵槽
+	 * （{@code ArmProgramMenu.addSlots} 的顺序，也是 Create 的 {@code GhostItemSubmitPacket}
+	 * 写死的 {@code 36 + slot}）。**两处必须是同一个数**，所以 JEI 那一边也从这里取。
+	 */
+	public static final int GHOST_SLOT_MENU_OFFSET = 36;
+
+	/** 幽灵槽总数（菜单里 {@code ghostInventory} 的槽数）。 */
+	public int ghostSlotCount() {
+		return menu.ghostInventory.getSlots();
+	}
+
+	/**
+	 * 第 {@code index} 个幽灵槽现在能不能放东西 —— <b>与"鼠标点得进去"完全同一个判据</b>：
+	 * 那个 {@code Slot} 自己的 {@code isActive()}（编辑属性时它恒为 false，见
+	 * {@code updateTargetSlots} 与 {@code ArmProgramMenu.InactiveItemHandlerSlot}）。
+	 *
+	 * <p>JEI 的拖拽目标就用它筛：不另写一套"什么时候能放"，否则鼠标与拖拽会分成两套规则
+	 * （一个是"编辑属性时放不进去"、另一个却放得进去）。
+	 */
+	public boolean ghostSlotAccepts(int index) {
+		if (index < 0 || index >= ghostSlotCount())
+			return false;
+		if (GHOST_SLOT_MENU_OFFSET + index >= menu.slots.size())
+			return false;
+		return menu.slots.get(GHOST_SLOT_MENU_OFFSET + index)
+			.isActive();
+	}
+
+	/**
+	 * 第 {@code index} 个幽灵槽在屏幕上的<b>绝对</b>矩形（JEI 的 {@code Target#getArea} 要的就是绝对坐标）。
+	 *
+	 * <p>直接读菜单里那个 {@code Slot} 的 {@code x}/{@code y}（= 54 + 20i / 88），不抄一份常量：
+	 * 画的物品就在 {@code leftPos + slot.x, topPos + slot.y}（见 {@code renderEditor}），
+	 * 抄常量的话哪天槽位挪了，拖拽的高亮框会留在原处 —— 而那种错在游戏里只表现为"框没对准"。
+	 */
+	public Rect2i ghostSlotArea(int index) {
+		Slot slot = menu.slots.get(GHOST_SLOT_MENU_OFFSET + index);
+		return new Rect2i(leftPos + slot.x, topPos + slot.y, 16, 16);
+	}
+
+	/**
+	 * 把一件物品放进第 {@code index} 个幽灵槽 —— <b>与用鼠标把它放进那个槽同一条路</b>：
+	 * 客户端那份 {@code ghostInventory} 立刻变（画面当帧就更新，不必等回包），再发
+	 * {@code GhostItemSubmitPacket} 让服务端那份跟着变（Create 的 {@code GhostIngredientHandler}
+	 * 就是这两步）。
+	 *
+	 * <p>⚠️ 这里<b>不碰程序对象</b>：条目模型只在关编辑器（{@code closeEditor(true)}）时读一次幽灵槽，
+	 * 所以"拖着玩一下又按 ESC"不会污染模型 —— 与鼠标操作的行为完全一致。
+	 * <p>数量一律取 <b>1</b>（幽灵槽表达"哪种物品"，不表达"多少个"），与 Create 那份一致。
+	 */
+	public void setGhostSlot(int index, ItemStack stack) {
+		if (!ghostSlotAccepts(index))
+			return;
+		ItemStack one = stack.isEmpty() ? ItemStack.EMPTY : stack.copyWithCount(1);
+		menu.ghostInventory.setStackInSlot(index, one);
+		if (minecraft != null && minecraft.getConnection() != null)
+			pushGhostSlot(index, one);
+	}
+
 	/**
 	 * 用两个幽灵槽里的物品拼出一对频率；**允许有一个是空的**；两个都空 = 没绑定（返回 {@code null}）。
 	 *
@@ -3740,6 +3804,21 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 						if (entry.filterSource == picked)
 							return;
 						pushUndo();
+						// ★ 换位置 = 换"要不要坐标"，所以坐标要跟着走（用户 2026-10-24 实测 bug：
+						//   「过滤默认是手持模式，因此不填坐标，所以切换为容器模式不会自动填入玩家看向的
+						//   方块的相对坐标，而是 0 0 0」）。
+						//   与「切换操作」完全同一条纪律（{@link #offsetAfterOpSwitch} 那一套）：
+						//   切回手持 = **清掉但不忘掉**（记进 rememberedOffsets），切到容器 = 先还原备忘、
+						//   没记过就按"新建条目"那套补一次（看向的方块 − 原点）。
+						//   判据全在纯函数 {@link #offsetAfterFilterSourceSwitch} 里（自检直接喂反例）。
+						boolean toContainer = picked == ArmProgramEntry.FilterSource.CONTAINER;
+						BlockPos remembered = rememberedOffsets.get(entry);
+						if (toContainer)
+							rememberedOffsets.remove(entry);
+						else if (!entry.offset.equals(BlockPos.ZERO))
+							rememberedOffsets.put(entry, entry.offset);
+						entry.offset = offsetAfterFilterSourceSwitch(toContainer, entry.offset, remembered,
+							currentCardOrigin(), defaultNewEntryWorldPos());
 						entry.filterSource = picked;
 						dirty = true;
 						// 换位置会**整体换掉第二行**（手持 ⇄ 容器），必须重建控件
@@ -4494,6 +4573,41 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		if (remembered != null && entry.offset.equals(BlockPos.ZERO))
 			return remembered;
 		return entry.offset;
+	}
+
+	/**
+	 * 「过滤」换位置（<b>手持 ⇄ 容器</b>）之后这一条该用的坐标 —— 纯函数，自检直接喂反例。
+	 *
+	 * <p>用户 2026-10-24 报的 bug：<i>"过滤默认是手持模式，因此不填入坐标，所以在切换为容器模式
+	 * 不会自动填入玩家看向的方块的相对坐标，而是 0 0 0"</i>。原因很直接 —— 手持过滤
+	 * {@code needsTarget()} 为假 ⇒ 模型里坐标恒为 0（{@link ArmProgramEntry#load} 的自愈、
+	 * 切操作时的清零都是这条规则），而"切到容器"这一步以前<b>只换了枚举、没管坐标</b>。
+	 *
+	 * <p>三条判据（顺序不能换）：
+	 * <ol>
+	 *   <li>切到<b>手持</b> ⇒ 恒 {@code 0,0,0}（不需要坐标 ⇒ 模型里恒为零，与切操作那条纪律一致）；</li>
+	 *   <li>切到<b>容器</b>且现值不是 {@code 0,0,0} ⇒ <b>保留玩家的值</b>（他可能就是自己填的，
+	 *       而 {@code 0,0,0} 本身也是个合法坐标）；</li>
+	 *   <li>现值是 {@code 0,0,0} ⇒ 先还原本次编辑会话备忘里的那份（"清掉 ≠ 忘掉"），
+	 *       没记过才按<b>新建条目</b>那套补一次（{@link #newEntryOffset}：看向的方块 − 原点；
+	 *       没设原点时仍是 {@code 0,0,0}，因为那时没有"相对"的基准 —— 与新建条目同一条规矩）。</li>
+	 * </ol>
+	 *
+	 * @param toContainer {@code true} = 切到容器模式
+	 * @param current     当前坐标（切换之前）
+	 * @param remembered  本次编辑会话里记下的那份坐标（切走时存、切回来时还原），可以为 {@code null}
+	 * @param origin      卡上的录制原点（{@code null} = 没设）
+	 * @param lookedAt    玩家正看着的方块（没有就看脚下；只在第 ③ 条最后一步参与运算）
+	 */
+	private static BlockPos offsetAfterFilterSourceSwitch(boolean toContainer, BlockPos current,
+		@Nullable BlockPos remembered, @Nullable BlockPos origin, BlockPos lookedAt) {
+		if (!toContainer)
+			return BlockPos.ZERO;
+		if (!current.equals(BlockPos.ZERO))
+			return current;
+		if (remembered != null)
+			return remembered;
+		return newEntryOffset(origin, lookedAt);
 	}
 
 	/**
@@ -5765,6 +5879,16 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 			if (filterKeep != null && problem == null)
 				problem = filterKeep;
 
+			// ★ 「过滤」换位置（手持 ⇄ 容器）要**带出坐标**（用户 2026-10-24 报的 bug：切过去还是 0 0 0）
+			String filterOffset = filterSourceOffsetProblem();
+			if (filterOffset != null && problem == null)
+				problem = "过滤换位置的坐标: " + filterOffset;
+
+			// ★ JEI 拖拽的三个入口（槽数 / 能不能拖 / 落在哪）必须与画出来的幽灵槽逐格对齐
+			String jeiSlots = screen.jeiGhostSlotProblem();
+			if (jeiSlots != null && problem == null)
+				problem = "JEI 拖拽目标: " + jeiSlots;
+
 			// 撤销/重做在满栈时仍要成对可逆（第二十四轮审计）。
 			String undoRedo = screen.undoRedoProblem();
 			if (undoRedo != null && problem == null)
@@ -6137,6 +6261,100 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 					.getStack()))
 			return "编辑「等待信号」的属性后按「完成」，绑定的频率被改成了幽灵槽里的东西（应该原样保留）";
 		return null;
+	}
+
+	/**
+	 * 自检：「过滤」换位置（手持 ⇄ 容器）之后的坐标（用户 2026-10-24 报的 bug）。
+	 *
+	 * <p>纯函数直接喂反例 —— 这条规则的全部价值在于"切到容器模式时别是 {@code 0 0 0}"，
+	 * 而它在界面上只表现为一个数字框里的数字：不自动断言就只能靠肉眼看出来。
+	 *
+	 * <p>反证：把 {@link #offsetAfterFilterSourceSwitch} 的第 ③ 步（{@code newEntryOffset} 那句）
+	 * 删成 {@code return BlockPos.ZERO} ⇒ ① 立刻红，正是用户遇到的现象。
+	 */
+	@Nullable
+	private static String filterSourceOffsetProblem() {
+		BlockPos origin = new BlockPos(100, 64, -50);
+		BlockPos looked = new BlockPos(103, 64, -50);
+		// ① 切到容器、现值 0、没备忘 ⇒ 按"新建条目"补：看向的方块 − 原点
+		BlockPos filled = offsetAfterFilterSourceSwitch(true, BlockPos.ZERO, null, origin, looked);
+		if (!filled.equals(new BlockPos(3, 0, 0)))
+			return "切到容器模式没有按「看向的方块 − 原点」补坐标（期望 3 0 0，实际 " + filled.toShortString()
+				+ "）—— 用户报的就是这个 0 0 0";
+		// ② 没设原点 ⇒ 仍是 0,0,0（没有"相对"的基准，与新建条目同一条规矩：不编造坐标）
+		if (!offsetAfterFilterSourceSwitch(true, BlockPos.ZERO, null, null, looked).equals(BlockPos.ZERO))
+			return "没设原点时不该编造一个相对坐标（应当还是 0 0 0）";
+		// ③ 备忘优先：切走再切回来要**还原原来那份**，而不是按"现在看向哪"重算
+		BlockPos remembered = new BlockPos(-2, 1, 4);
+		if (!offsetAfterFilterSourceSwitch(true, BlockPos.ZERO, remembered, origin, looked).equals(remembered))
+			return "切回容器模式没有还原备忘里的坐标（玩家填过的坐标被换成了此刻看向的方块）";
+		// ④ 现值不是 0 ⇒ 保留玩家的值
+		BlockPos mine = new BlockPos(5, -1, 7);
+		if (!offsetAfterFilterSourceSwitch(true, mine, remembered, origin, looked).equals(mine))
+			return "切到容器模式覆盖了玩家已经填好的坐标";
+		// ⑤ 切回手持 ⇒ 恒 0（不需要坐标 ⇒ 模型里恒为零，否则会写进 .sma 变成噪声）
+		if (!offsetAfterFilterSourceSwitch(false, mine, null, origin, looked).equals(BlockPos.ZERO))
+			return "切回手持模式后坐标没有清零（手持过滤的坐标必须是 0 0 0）";
+		return null;
+	}
+
+	/**
+	 * 自检：JEI 拖拽用的那三个入口（{@code ghostSlotCount / ghostSlotAccepts / ghostSlotArea}）
+	 * 与<b>画出来的幽灵槽</b>必须逐格对得上。
+	 *
+	 * <p>为什么值得自动验：拖拽框偏几像素在游戏里完全看不出来（高亮框只是没对准），而
+	 * "槽没激活却允许拖"会让玩家把物品拖进一个**不会被读到模型里**的槽 —— 拖完什么都没发生。
+	 * 三个判据都取自同一处（菜单里的 {@code Slot} 与其 {@code isActive()}），这里钉的是"接线"。
+	 *
+	 * <p>反证：把 {@code ghostSlotArea} 改成写死 {@code leftPos + 53 + 20 * index}（少 1px，照贴图不照槽）
+	 * ⇒ 这条立刻红；把 {@code ArmGhostIngredientHandler} 里的 {@code ghostSlotAccepts} 换成
+	 * {@code slot < count} ⇒ 编辑属性时它就会给出可拖的槽（那条由 {@code checkGhostSlotClearance} 抓）。
+	 */
+	@Nullable
+	private String jeiGhostSlotProblem() {
+		if (program.tasks.isEmpty())
+			return "自检前提不成立：烟雾程序里没有任务";
+		ArmProgramTask task = program.tasks.get(0);
+		int index = -1;
+		for (int i = 0; i < task.entries.size(); i++)
+			if (task.entries.get(i).op == OperationType.FILTER) {
+				index = i;
+				break;
+			}
+		if (index < 0)
+			return "自检前提不成立：烟雾程序里没有「过滤」条目";
+		try {
+			editingProp = null;
+			editing = new EditTarget(false, 0, index, null);
+			init(minecraft, 427, 240);
+			if (ghostSlotCount() != ArmProgramMenu.GHOST_SLOTS)
+				return "幽灵槽总数应当与菜单一致（" + ArmProgramMenu.GHOST_SLOTS + "），实际 " + ghostSlotCount();
+			// 「过滤」的两个槽（图标 + 幽灵过滤器物品）都要可拖
+			for (int slot = 0; slot < 2; slot++) {
+				if (!ghostSlotAccepts(slot))
+					return "「过滤」的第 " + slot + " 个幽灵槽是激活的，JEI 却拖不进去（ghostSlotAccepts=false）";
+				Rect2i area = ghostSlotArea(slot);
+				int wantX = leftPos + 54 + 20 * slot;
+				int wantY = topPos + 88;
+				if (area.getX() != wantX || area.getY() != wantY || area.getWidth() != 16
+					|| area.getHeight() != 16)
+					return "第 " + slot + " 个幽灵槽的拖拽框没对准画的物品（框 " + area.getX() + "," + area.getY() + " "
+						+ area.getWidth() + "×" + area.getHeight() + "，物品在 " + wantX + "," + wantY + " 16×16）";
+			}
+			// 真的拖一次：客户端那份 ghostInventory 当帧就得变（JEI 松手那一瞬，等回包就晚了）
+			setGhostSlot(1, new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 12));
+			ItemStack landed = menu.ghostInventory.getStackInSlot(1);
+			if (!landed.is(net.minecraft.world.item.Items.IRON_INGOT))
+				return "拖进第 1 个幽灵槽没有写进 ghostInventory（物品看不见，条目也收不到）";
+			if (landed.getCount() != 1)
+				return "拖进来的物品应当按 1 个放（与 Create 一致），实际 " + landed.getCount() + " 个";
+			return null;
+		} finally {
+			for (int slot = 0; slot < ghostSlotCount(); slot++)
+				menu.ghostInventory.setStackInSlot(slot, ItemStack.EMPTY);
+			editing = null;
+			editingProp = null;
+		}
 	}
 
 	/**

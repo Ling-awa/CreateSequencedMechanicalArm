@@ -16,6 +16,12 @@ repositories {
         name = 'CreateMod'
         url = 'https://maven.createmod.net'
     }
+    // JEI (物品管理器) — OPTIONAL integration: dragging items from JEI onto the editor's virtual
+    // slots. Only the api artifact is needed at compile time; the player's mods/ folder supplies JEI.
+    maven {
+        name = 'BlameJared'
+        url = 'https://maven.blamejared.com'
+    }
 }
 
 base {
@@ -129,6 +135,15 @@ dependencies {
     // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
     // compileOnly "mezz.jei:jei-${mc_version}-forge-api:${jei_version}"
     // runtimeOnly "mezz.jei:jei-${mc_version}-forge:${jei_version}"
+
+    // JEI (物品管理器) — OPTIONAL: 从 JEI 的物品列表把物品**拖到**编辑器的幽灵槽里。
+    // 只有 api 这一片进 compile classpath（玩家 mods/ 里那份 JEI 提供实现），
+    // 所以 JEI 不在时这个功能自然消失，其它一切照旧（见 compat/jei/ArmJeiPlugin）。
+    // ⚠️ 不能加 `transitive = false`：`mezz.jei.api.*` 这些接口在 **common-api** 里，
+    //    neoforge-api 只是个薄壳（它的 pom 才把 common-api 带进来）——关掉传递依赖 ⇒
+    //    编译期一片"找不到符号 mezz.jei.api.…"。
+    // ⚠️ 不要加 runtimeOnly：dev 运行的 run/mods 里已经有一份 JEI，再加就是同一 mod 加载两遍。
+    compileOnly("mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}")
 
     // Example mod dependency using a mod jar from ./libs with a flat dir repository
     // This maps to ./libs/coolmod-${mc_version}-${coolmod_version}.jar
