@@ -3,6 +3,7 @@ package io.github.Ling.create_sequenced_mechanical_arm.sequencedarm;
 import io.github.Ling.create_sequenced_mechanical_arm.Create_sequenced_mechanical_arm;
 import io.github.Ling.create_sequenced_mechanical_arm.client.ArmProgramScreen;
 import io.github.Ling.create_sequenced_mechanical_arm.client.ClipboardChecklistOverlay;
+import io.github.Ling.create_sequenced_mechanical_arm.client.ItemTooltips;
 import io.github.Ling.create_sequenced_mechanical_arm.client.OperationSelectionOverlay;
 import io.github.Ling.create_sequenced_mechanical_arm.client.ProgramImportScreen;
 import io.github.Ling.create_sequenced_mechanical_arm.client.ponder.ArmPonderPlugin;
@@ -31,6 +32,10 @@ public class SequencedArmClient {
 	@SubscribeEvent
 	public static void clientSetup(FMLClientSetupEvent event) {
 		event.enqueueWork(() -> PonderIndex.addPlugin(new ArmPonderPlugin()));
+		// 物品描述（Create 那套"按住 Shift 查看描述"）：把我们自己的物品挂进 Create 的
+		// TooltipModifier 注册表。正文全在语言文件里（键 = descriptionId + ".tooltip.*"），
+		// 为什么是"注册修饰器"而不是自己写 tooltip 事件，见 client/ItemTooltips 的类注释。
+		event.enqueueWork(ItemTooltips::register);
 	}
 
 	@SubscribeEvent

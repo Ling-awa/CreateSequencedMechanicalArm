@@ -1,0 +1,34 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "group": "create_sequenced_mechanical_arm",
+  "pattern": [
+    "AAB",
+    "ACD",
+    "EF "
+  ],
+  "key": {
+    "A": {
+      "item": "create:brass_sheet"
+    },
+    "B": {
+      "item": "create:andesite_alloy"
+    },
+    "C": {
+      "item": "create:electron_tube"
+    },
+    "D": {
+      "item": "create:transmitter"
+    },
+    "E": {
+      "item": "create:precision_mechanism"
+    },
+    "F": {
+      "item": "create:railway_casing"
+    }
+  },
+  "result": {
+    "id": "create_sequenced_mechanical_arm:sequenced_arm",
+    "count": 1
+  }
+}

@@ -64,6 +64,8 @@ public class EditorSelfCheck {
 			// JEI 联动：JEI 发现插件的唯一来源是 NeoForge 的注解扫描数据，问它就等于问 JEI
 			//（不装 JEI 也要能跑，所以那条自检一个 JEI 类型都不引用）
 			logChecked("JEI 联动", io.github.Ling.create_sequenced_mechanical_arm.compat.jei.ArmJeiSelfCheck::selfCheck);
+			// 物品描述（Create 那套"按住 Shift 查看"）：描述键两边齐不齐、条件编号连不连续
+			logChecked("物品描述", () -> ItemTooltips.selfCheck(mc));
 		} finally {
 			running = false; // 异常也要复位：不复位就等于整个游戏静音（UI 那一类）
 		}

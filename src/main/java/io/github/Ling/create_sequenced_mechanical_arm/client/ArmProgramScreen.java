@@ -7894,8 +7894,13 @@ public class ArmProgramScreen extends AbstractSimiContainerScreen<ArmProgramMenu
 		}
 	}
 
-	/** 读一份语言文件成 key → 译文（NeoForge 把 JSON 解析成 {@code Map<String,String>}）。 */
-	private static Map<String, String> readLang(Minecraft mc, String locale) {
+	/**
+	 * 读一份语言文件成 key → 译文（NeoForge 把 JSON 解析成 {@code Map<String,String>}）。
+	 *
+	 * <p>包内可见：{@link ItemTooltips} 的"描述键齐不齐"那条自检用的是同一份读法
+	 * （语言文件的路径与解析规则只此一处，别再抄第二份）。
+	 */
+	static Map<String, String> readLang(Minecraft mc, String locale) {
 		Map<String, String> out = new LinkedHashMap<>();
 		ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
 			io.github.Ling.create_sequenced_mechanical_arm.Create_sequenced_mechanical_arm.MODID,

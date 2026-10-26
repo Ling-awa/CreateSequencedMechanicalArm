@@ -65,7 +65,14 @@ public class SequencedArmRegistration {
 
 	public static final DeferredItem<OperationTableItem> OPERATION_TABLE =
 		ITEMS.register("operation_table",
-			() -> new OperationTableItem(new Item.Properties().stacksTo(1)));
+			// ⚠️ `stacksTo(16)` 而不是 1：合成配方是「纸 + 黄铜板 ⇒ **4 张**操作表」
+			//    （用户 2026-10-26 给的配方表），而 1.21 的配方解析会校验"结果数量 ≤ 物品堆叠上限"，
+			//    超了就把**整条配方丢掉**（实测日志：`Item stack with stack size of 4 was larger than
+			//    maximum: 1`）—— 也就是说 stacksTo(1) 与"一次合成出 4 张"在数据层就是矛盾的。
+			//    16 是本模组自己定的上限：够放一次合成与几次零散，又不至于让人把整套卡堆成 64。
+			//    卡上的程序（CUSTOM_DATA）是**整摞共享**的（给一摞纸写同一份程序是同一件事），
+			//    而卡在任何地方都**不会被消耗**（插进臂只是读取），所以堆叠引不出复制/丢失的路径。
+			() -> new OperationTableItem(new Item.Properties().stacksTo(16)));
 
 	// ——— 操作记录表 ———
 	// **不携带任何数据**的物品：手持它 + 潜行右键一条臂 = "把这条臂的程序导出成脚本文件"

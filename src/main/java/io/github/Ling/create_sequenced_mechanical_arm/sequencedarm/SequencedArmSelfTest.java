@@ -109,6 +109,8 @@ import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.component.CustomData;
@@ -189,6 +191,7 @@ public class SequencedArmSelfTest {
 		ProgramRuntime.pinRateForTests(OLD_PACE_RATE);
 
 		checkDeployRecipes(server);
+		checkBaseContentRecipes(server);
 		checkCardAndCoordinates(server);
 		checkShiftAllOffsets();
 		checkEditorSession(server);
@@ -2298,6 +2301,168 @@ public class SequencedArmSelfTest {
 		}
 		LOGGER.info("[selftest] deploy 配方解析命中: id={} keepHeldItem={}", recipe.id(),
 			DeployRecipes.keepsHeldItem(recipe.value()));
+	}
+
+	/**
+	 * 自检：**基础内容那四张配方在不在、产出与图案逐格对不对**（用户 2026-10-26 给的配方表）。
+	 *
+	 * <p>为什么值得一条自动断言：配方 JSON 出错**不会**让游戏爆炸 —— 最轻的后果是"配方管理器静默丢弃
+	 * 这一条"（日志里一行 warning），玩家只会看到"这东西做不出来"，而截图与自检都一切正常。
+	 * 图案写错更难发现：把 {@code AAB} 写成 {@code ABA} 一样能加载，只是每次合成都在教玩家一个错图案。
+	 * 所以这里不只问"在不在"，还把<b>每一格</b>的原料对上（{@code ShapedRecipe.getIngredients()}
+	 * 是**行优先展平**的数组，索引 = {@code y * width + x}）。
+	 *
+	 * <p>反证：把 {@code sequenced_arm.json} 里 {@code "EF "} 改成 {@code " EF"} ⇒ 第 3 行第 1 格的
+	 * 期望从精密构件变列车机壳 ⇒ 这条立刻红并报出是哪一格。
+	 */
+	private static void checkBaseContentRecipes(MinecraftServer server) {
+		var recipes = server.overworld()
+			.getRecipeManager();
+		var registries = server.registryAccess();
+		String ns = Create_sequenced_mechanical_arm.MODID;
+
+		// ① 操作表：无序 纸 + 黄铜板 ⇒ 4 张
+		ResourceLocation tableId = ResourceLocation.fromNamespaceAndPath(ns, "blank_operation_table");
+		RecipeHolder<?> tableHolder = recipes.byKey(tableId)
+			.orElse(null);
+		boolean tableOk = false;
+		String tableDetail = "配方不存在";
+		if (tableHolder != null && tableHolder.value() instanceof ShapelessRecipe shapeless) {
+			ItemStack result = shapeless.getResultItem(registries);
+			boolean paper = hasIngredient(shapeless.getIngredients(), Items.PAPER);
+			boolean brass = hasIngredient(shapeless.getIngredients(), createItem("brass_sheet"));
+			tableOk = result.is(SequencedArmRegistration.OPERATION_TABLE.get()) && result.getCount() == 4 && paper
+				&& brass;
+			tableDetail = "产出=" + result.getCount() + "x" + result.getItem() + " 纸=" + paper + " 黄铜板=" + brass;
+		} else if (tableHolder != null) {
+			tableDetail = "不是无序配方（" + tableHolder.value()
+				.getType() + "）";
+		}
+
+		// ② 操作记录表：无序 操作表 + 电子管
+		ResourceLocation recordId = ResourceLocation.fromNamespaceAndPath(ns, "operation_record");
+		RecipeHolder<?> recordHolder = recipes.byKey(recordId)
+			.orElse(null);
+		boolean recordOk = false;
+		String recordDetail = "配方不存在";
+		if (recordHolder != null && recordHolder.value() instanceof ShapelessRecipe shapeless) {
+			ItemStack result = shapeless.getResultItem(registries);
+			boolean fromTable = hasIngredient(shapeless.getIngredients(), SequencedArmRegistration.OPERATION_TABLE.get());
+			boolean tube = hasIngredient(shapeless.getIngredients(), createItem("electron_tube"));
+			recordOk = result.is(SequencedArmRegistration.OPERATION_RECORD.get()) && result.getCount() == 1
+				&& fromTable && tube;
+			recordDetail = "产出=" + result.getCount() + "x" + result.getItem() + " 操作表=" + fromTable + " 电子管=" + tube;
+		} else if (recordHolder != null) {
+			recordDetail = "不是无序配方（" + recordHolder.value()
+				.getType() + "）";
+		}
+
+		// ③ 操作导入桌：AAA / _B_ / _B_（A 黄铜板，B 平滑石）
+		//    ⚠️ 原版物品直接从 {@link Items} 取，**不要**用 {@link #createItem}（那只查 create: 命名空间，
+		//    查不到会静默回退成 {@code Items.AIR} —— 第一版就是这么写成"那一格应当是 Air"的）。
+		ResourceLocation importId = ResourceLocation.fromNamespaceAndPath(ns, "program_import_table");
+		String importProblem = shapedProblem(recipes, registries, importId,
+			new Item[] { createItem("brass_sheet"), createItem("brass_sheet"), createItem("brass_sheet"),
+				null, Items.SMOOTH_STONE, null,
+				null, Items.SMOOTH_STONE, null },
+			3, 3, SequencedArmRegistration.PROGRAM_IMPORT_TABLE_ITEM.get());
+		boolean importOk = importProblem == null;
+
+		// ④ 可编程动力臂：AAB / ACD / EF_（用户给的那张图，A 到 F 六种原料）
+		ResourceLocation armId = ResourceLocation.fromNamespaceAndPath(ns, "sequenced_arm");
+		String armProblem = shapedProblem(recipes, registries, armId,
+			new Item[] { createItem("brass_sheet"), createItem("brass_sheet"), createItem("andesite_alloy"),
+				createItem("brass_sheet"), createItem("electron_tube"), createItem("transmitter"),
+				createItem("precision_mechanism"), createItem("railway_casing"), null },
+			3, 3, SequencedArmRegistration.SEQUENCED_ARM_ITEM.get());
+		boolean armOk = armProblem == null;
+
+		LOGGER.info("[selftest] 基础内容配方: 操作表={} 操作记录表={} 操作导入桌={} 可编程动力臂={} （{} | {} | {} | {}）",
+			tableOk, recordOk, importOk, armOk, tableDetail, recordDetail,
+			importProblem == null ? "逐格对上" : importProblem, armProblem == null ? "逐格对上" : armProblem);
+		if (!tableOk)
+			LOGGER.error("[selftest] 操作表的配方不对：应当是无序「纸 + 黄铜板 ⇒ 4x 操作表」（{}）", tableDetail);
+		if (!recordOk)
+			LOGGER.error("[selftest] 操作记录表的配方不对：应当是无序「操作表 + 电子管 ⇒ 1x 操作记录表」（{}）", recordDetail);
+		if (!importOk)
+			LOGGER.error("[selftest] 操作导入桌的配方不对：应当是 AAA / _B_ / _B_（A 黄铜板，B 平滑石）：{}", importProblem);
+		if (!armOk)
+			LOGGER.error("[selftest] 可编程动力臂的配方不对：应当是 AAB / ACD / EF_（A 黄铜板 B 安山合金 C 电子管 "
+				+ "D 发信线圈 E 精密构件 F 列车机壳）：{}", armProblem);
+	}
+
+	/**
+	 * 有序配方逐格核对：{@code expected} 是**行优先展平**的期望（{@code null} = 那一格必须是空的）。
+	 *
+	 * @return {@code null} = 全对；否则是"第几行第几列期望什么、实际什么"的一句话
+	 */
+	@Nullable
+	private static String shapedProblem(net.minecraft.world.item.crafting.RecipeManager recipes,
+		HolderLookup.Provider registries, ResourceLocation id, Item[] expected, int width, int height, Item resultItem) {
+		RecipeHolder<?> holder = recipes.byKey(id)
+			.orElse(null);
+		if (holder == null)
+			return "配方 " + id + " 不存在（JSON 名字/路径写错了，或者解析失败被丢弃）";
+		if (!(holder.value() instanceof ShapedRecipe shaped))
+			return "配方 " + id + " 不是有序配方（" + holder.value()
+				.getType() + "）";
+		ItemStack result = shaped.getResultItem(registries);
+		if (!result.is(resultItem) || result.getCount() != 1)
+			return "配方 " + id + " 的产出不是 1x" + itemName(resultItem) + "（实际 " + result.getCount() + "x"
+				+ itemName(result.getItem()) + "）";
+		if (shaped.getWidth() != width || shaped.getHeight() != height)
+			return "配方 " + id + " 的图案尺寸应当是 " + width + "x" + height + "，实际 " + shaped.getWidth() + "x"
+				+ shaped.getHeight();
+		var ingredients = shaped.getIngredients();
+		for (int row = 0; row < height; row++)
+			for (int col = 0; col < width; col++) {
+				int index = row * width + col;
+				Item want = expected[index];
+				Ingredient actual = index < ingredients.size() ? ingredients.get(index) : Ingredient.EMPTY;
+				boolean matches = want == null ? actual.isEmpty() : !actual.isEmpty() && ingredientHas(actual, want);
+				if (!matches)
+					return "配方 " + id + " 第 " + (row + 1) + " 行第 " + (col + 1) + " 列应当是 "
+						+ (want == null ? "空格" : itemName(want)) + "，实际是 "
+						+ (actual.isEmpty() ? "空格" : describeIngredient(actual));
+			}
+		return null;
+	}
+
+	private static boolean hasIngredient(List<Ingredient> ingredients, Item item) {
+		for (Ingredient ingredient : ingredients)
+			if (ingredientHas(ingredient, item))
+				return true;
+		return false;
+	}
+
+	private static boolean ingredientHas(Ingredient ingredient, Item item) {
+		return item != null && Arrays.stream(ingredient.getItems())
+			.anyMatch(stack -> stack.is(item));
+	}
+
+	private static String describeIngredient(Ingredient ingredient) {
+		ItemStack[] stacks = ingredient.getItems();
+		if (stacks.length == 0)
+			return "空条件（标签没解析出来？）";
+		return itemName(stacks[0].getItem()) + (stacks.length > 1 ? " 等 " + stacks.length + " 种" : "");
+	}
+
+	/**
+	 * 物品的显示名。
+	 *
+	 * <p>⚠️ 1.21 起 {@code Item} 上**没有** {@code getName()} 了（那是 1.20 及以前的 API，
+	 * 现在只有 {@code ItemStack#getHoverName()}）—— 所以这里借一个临时栈取名，别想着找回老方法。
+	 */
+	private static String itemName(@Nullable Item item) {
+		return item == null ? "空" : new ItemStack(item)
+			.getHoverName()
+			.getString();
+	}
+
+	/** Create 的物品（按 id 取；取不到就是 {@code null}，让断言红掉而不是静默通过）。 */
+	@Nullable
+	private static Item createItem(String path) {
+		return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("create", path));
 	}
 
 	/**
