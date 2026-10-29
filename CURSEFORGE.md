@@ -1,254 +1,242 @@
-# 可编程动力臂 · Create: Sequenced Mechanical Arm
+# Create: Sequenced Mechanical Arm · 可编程动力臂
 
-把一串**操作**写在一张「操作表」上，插进臂里，它就按你写下的顺序一件一件地做 ——
-取、放、卸、组装、打、挖、用、等、发信号、跳转、调用子任务。
+**Write a program on an operation table, insert it into the arm, and the arm performs the steps in
+order** — take, deposit, stash, unload, deploy, attack, mine, use, filter, wait, send/receive a
+redstone-link signal, call a sub-task, return, throw. An addon for **Create**.
 
-面向 **Create（机械动力）6.0.10+**，Minecraft **1.21.1**，NeoForge。
+The vanilla mechanical arm only does "A → B". This one hands you the **process**: a step table you
+can edit, save and share — and since every coordinate is **relative to the arm that runs it**, the
+same table works on any arm, anywhere, with no edits.
 
----
+**在一张「操作表」上写下一串操作，插进臂里，它就按顺序一件一件地做** —— 取、放、存、卸、组装、
+攻击、挖掘、使用、过滤、等待、收发信号、调用子任务、返回、抛错。**Create（机械动力）附属模组。**
 
-## 一句话区别
-
-原版动力臂只能"从 A 拿到 B"。这条臂把**流程**也交给你：一张可编辑、可存档、可导入导出的步骤表，
-**所有坐标都是相对坐标** —— 同一张表插到不同的臂上、放在不同的地方，行为完全一样。
-
----
-
-## 快速上手
-
-1. 合成「可编程动力臂」放下，给它**转速**（和原版动力臂一样，靠旁边的齿轮传动）。
-2. 合成「操作表」。手持它**潜行右键**切换模式（录入 ⇄ 编辑），`ALT + 滚轮`选操作类型。
-3. 手持操作表**中键对着方块**：把那一格设成**原点**（世界里画成蓝框，是录制坐标的基准）。
-4. **录入模式**下对着方块右键：卡片末尾追加一条操作，坐标自动填成「看向的方块 − 原点」。
-5. 手持操作表**右键动力臂**：表里的操作导入这条臂，它立刻开始跑。
-
-之后随时手持操作表**右键**（编辑模式）打开编辑器，逐条改目标、数量、分支。
+原版动力臂只能"从 A 拿到 B"。这条臂把**流程**也交给你：一张可编辑、可保存、可分享的步骤表 ——
+而所有坐标都是**相对执行它的那条臂**的，所以同一张表插到任何一条臂上都不需要改。
 
 ---
 
-## 操作表
+## The items · 物品
 
-一张卡上装着**一整份程序**：**1 个主任务**（无限循环）+ 若干子任务，任务数合计上限 32、
-操作合计上限 1024 条（都能在配置里改）。卡上的内容是**文本**（`.sma`），所以存档可读、可 diff、可手写、可以发给别人。
+- **Sequenced Mechanical Arm** — the arm itself. Needs rotation speed, like the vanilla mechanical arm.
+- **Operation Table** — the program card: holds the whole program (1 main task + sub-tasks) as text.
+- **Operation Record Table** — a key: sneak-right-click an arm to **export** its program to a `.sma` file.
+- **Program Import Table** — a table: pick a local `.sma` file and **import** it onto a blank operation table.
 
-### 两种模式
-
-| 模式 | 右键方块 | 说明 |
-|---|---|---|
-| **录入** | 追加一条操作 | 必须**先设原点**；坐标自动填「看向的方块 − 原点」 |
-| **编辑** | 打开编辑器 | 逐条编辑、增删、粘贴、撤销 |
-
-潜行右键切换模式；中键设原点（任何模式下都能设）。切模式 / 换卡时屏幕上会冒一行青色提示，
-写着「当前模式 · 任务几 · 正在编辑哪条」。
-
-### 原点与相对坐标
-
-- 条目坐标**永远是相对坐标**：目标 = **执行它的那条臂的位置 + 偏移**。
-- 原点只用来"把世界坐标换成相对坐标"（录制时减它）与画蓝框，**不参与运行**；
-  它存在**卡上**，不写进程序文本，所以把脚本发给别人不会顶掉别人的原点。
-- 设了原点之后，新建操作的坐标与朝向都自动取你**正看着的方块**。
-
-### 编辑器
-
-- `ALT + 滚轮`：换正在编辑的任务；界面里也用滚轮选值。
-- **基础内容**在「编辑操作」第二行：坐标、朝向、个数（取出/放入/收存）、过滤位置、卸货模式、
-  信号频率与距离 —— 改哪一格都直接反映在卡片那一行上。
-- **属性**（可加可删）：**成功后**去向、**失败后**去向与时限、**备注**（≤128 字，只给自己看）。
-- 中键**复制**属性、右键**粘贴**属性；回到卡片列表页（不在子面板里）`Ctrl+Z` / `Ctrl+Y` 撤销重做；
-  还有「原点坐标」「坐标偏移」（把整份程序的坐标一起平移）两颗卡级按钮。
-- 幽灵槽：放物品当**自定义图标**、放**过滤器物品**、放红石链接的**一对频率物品**。
-  装了 **JEI** 的话，可以直接从 JEI 物品列表把东西**拖**进这些槽。
-
-### 屏幕上看得见的东西
-
-- 主手里录入模式的卡：左上有**操作选择条**（`ALT + 滚轮`切操作，带图标与说明）。
-- 主手录入模式的卡 + 副手**写了清单的剪贴板**：屏幕左边画一张清单，显示"已完成 / 当前 / 下一个"，
-  录一条划掉一条（勾选由程序进度自动算，不用自己打勾）。
-- 戴**工程师护目镜**看臂：任务、第几步、状态、失败原因、手持物、溢出库存、红石、转速一条龙。
+- **可编程动力臂** —— 臂本体，和原版动力臂一样需要转速。
+- **操作表** —— 程序卡：一整份程序（1 个主任务 + 若干子任务）以文本形式存在卡上。
+- **操作记录表** —— 一把钥匙：潜行右键一条臂，把它的程序**导出**成 `.sma` 文件。
+- **操作导入桌** —— 一张桌子：从本机挑一个 `.sma` 文件，**导入**到一张空白操作表上。
 
 ---
 
-## 14 种操作
+## Quick start · 快速上手
 
-| 操作 | 做什么 | 要点 |
-|---|---|---|
-| **取出** | 从目标取出物品进臂内 | 目标须是 Create 交互点；「个数」≤N 或 =N |
-| **放入** | 把手上的物品放进目标 | 同上；目标放不下会**提前**失败，臂不空跑 |
-| **收存** | 把手上的那一摞收进臂自己的溢出库存 | 不伸手、不做动作；「个数」同上 |
-| **卸货** | 把溢出库存卸给目标 | 两档：**尽可能多** / **全部**（全部 = 装不下就一件都不卸、臂也不伸过去） |
-| **组装** | 用臂手上的"应用物"加工载具上的物品 | 部署器配方；置物台 / 传送带上**原地**加工 |
-| **攻击** | 对那一格挥一击（打实体） | 不筛选、不等目标，空挥也算完成；任意方块都行 |
-| **挖掘** | 只挖方块，永远不碰实体 | 挖不动才算失败；任意方块都行 |
-| **使用** | 对目标做一次右键 | 带「**潜行**」开关（= 潜行右键）；任意方块都行 |
-| **过滤** | 拿一份物品去比过滤器 | 比**手持**物品或**某个容器**（只看第一格）；比中走成功后、没比中走失败后 |
-| **等待** | 原地等一段时间 | 单位 `t` / `s` / `m`；等待时手臂自己收回待机位 |
-| **收发信号** | 红石链接频率：**接收**（等通电 / 等断电，可限距离）、**发送**（通电 / 中断） | 臂自己就是发射端 |
-| **调用** | 调用另一个任务，跑完回到下一条 | 次数 `0–64`，`0` = 无限循环；被调任务的轮次归调用点管 |
-| **退出** | 立刻结束当前任务 | 子任务 = 返回调用方；主任务 = 收工停机（不重来） |
-| **抛错** | 立刻失败结束 | 可以写自己的错误文案，让调用方走「失败后」 |
+1. Place a **sequenced arm**, give it rotation speed (adjacent cogwheel, like the vanilla arm).
+2. Hold the **operation table** and **sneak-right-click** to switch mode (record ⇄ edit).
+3. **Middle-click a block** while holding the table: that position becomes the **origin**.
+4. In **record mode**, right-click blocks — each click appends a matching operation, with coordinates
+   auto-filled as *block you look at − origin*.
+5. Hold the table and **right-click the arm**: the program is loaded and starts running.
 
-> 「取出 / 放入 / 卸货 / 组装」要求目标是 **Create 交互点**（要跟方块交换物品）；
-> 「攻击 / 挖掘 / 使用」对**任意方块**都能试，成不成交给动作本身判定。
-
-### 任务的走向
-
-每条操作的属性里都能写**成功后**与**失败后**：`跳过`（继续下一条）或 `跳转 N`（跳到本任务第 N 条）。
-「失败后」还能设**时限**：这段时间内**原地重试**（成功条件随时满足就继续），超时才走失败后 ——
-默认是**一直重试**。
-
-配合「调用 / 退出 / 抛错」，就能拼出流水线、分支和子程序。主任务本身**无限循环**，
-所以"一直搬"这种程序一条都不用写循环。
-
-### 具体例子
-
-- **A → B 搬运**：`取出 A` → `放入 B`，主任务无限循环即可。
-- **生产精密构件**：金板 → 装小齿轮 → 装大齿轮 → 装铁粒，循环 5 次得 1 个构件 ⇒ 用「调用」把
-  5 条组装放进一个子任务、调用次数写 5；原料耗尽时组装会失败，失败后跳到一个"停机"子任务。
-- **按容器分流**：`filter 0 0 3 source=container` → 成功后 `跳转 5`、失败后 `跳过`。
+1. 放下「可编程动力臂」，给它**转速**（和原版动力臂一样，靠旁边的齿轮传动）。
+2. 手持「操作表」**潜行右键**切换模式（录入 ⇄ 编辑）。
+3. 手持操作表**中键对着方块**：把那一格设成**原点**。
+4. **录入模式**下对着方块右键 —— 每次追加一条对应操作，坐标自动填成「看向的方块 − 原点」。
+5. 手持操作表**右键动力臂**：程序导入这条臂，立刻开始跑。
 
 ---
 
-## 动力臂本身
+## The operation table · 操作表
 
-- **手持操作表右键** = 装载表里的程序（卡不会被消耗）。
-- **空手右键** = 取走臂手上的那一件（臂手变空）。
-- **空手潜行右键** = 从溢出库存取走**最多一组**（栈式：后进的先出）。
-- **漏斗 / 管道**：只能往**手持格**输入（溢出格一律拒收）；溢出格可以往外抽。
-- **手持 Create 剪贴板 + 潜行右键** = 把这条臂的**运行日志**抄进剪贴板（日志默认在内存里留 256 行，
-  配置项 `logLines` 可调，`0` = 关）。
-- 库存：**1 格手持 + 10 格溢出**；满仓不阻塞动作，捡不下的掉落物正常掉在地上。
-- 管理用命令（需权限 2，作用于 8 格内的那条臂）：`/sma info` 看程序与运行状态、`/sma stop` 停机、
-  `/sma hold` 把臂里的程序拷进主手那张卡、`/sma clear` 清空臂的库存、`/sma export` 把臂的程序写进手里那张卡。
+One card holds the whole program: **1 main task that loops forever** + sub-tasks.
+Limits: **32 tasks**, **1024 entries**, notes ≤ 128 characters. The program is stored as **text**
+(`.sma`), so saves are readable, diffable, hand-editable and shareable.
 
----
+**Two modes.** *Record* appends one operation per right-click (an origin must be set first). *Edit*
+opens the in-game editor, where every entry can be changed: target coordinates, facing, item count,
+filter side, unload mode, signal frequency, plus per-entry **success exit**, **failure exit** and
+**note**. `ALT + scroll` switches which task you are editing.
 
-## 导入 / 导出（`.sma`）
+**Origin and relative coordinates.** An entry's coordinates are always relative: *target = arm
+position + offset*. The origin only converts world positions while recording and draws the blue
+box — it is not part of the program and is not read at runtime.
 
-程序的文本形式存在卡上，同时可以落成**文件**，方便备份、分享、手改、版本管理。
-文件位置：**客户端**的 `sequenced_arm/scripts/<名字>.sma`（和 Create 的 `schematics/` 一个待遇：属于玩家本机，服务端不碰文件）。
+一张卡装着整份程序：**1 个主任务（无限循环）+ 若干子任务**。上限 **32 个任务**、**1024 条操作**、
+单条备注 ≤ 128 字。程序以**文本**（`.sma`）形式存盘，所以可读、可 diff、可手改、可发给别人。
 
-手写脚本不用猜语法：模组自带一份**完整的中英双语编写手册**，客户端启动时自动放到
-`sequenced_arm/docs/`（`sma_zh_cn.md` / `sma_en_us.md`）。缺哪份补哪份，**你改过的版本不会被覆盖**；
-想要出厂版本就删掉文件、下次启动重新生成。
+**两种模式。** *录入*：右键一次追加一条操作（必须先设原点）。*编辑*：打开游戏内编辑器，逐条改目标
+坐标、朝向、个数、过滤位置、卸货模式、信号频率，以及每条自己的**成功后**、**失败后**和**备注**。
+`ALT + 滚轮`换正在编辑的那条任务。
 
-### 导出
-
-- **操作记录表**：手持它**潜行右键一条动力臂** → 弹出文件名输入 → 确认，臂里的程序就写成 `.sma`。
-  （拿着记录表时，指着的臂会被画上蓝框，确认"要导出的就是这条"。）
-- **命令** `/sma code export [名字]`：把**主手那张操作表**导出成文件。
-
-### 导入
-
-- **操作导入桌**：界面左边列出本机的脚本 → 选一个 → 确认。它把**空白操作表**从输入槽收走，
-  编译通过后把写好的表放进输出槽（编译不过就不消耗你的表）。
-- **命令** `/sma code import <名字>`：直接导进主手那张操作表。
-- `/sma code check`：只编译、不写入，用来检查手写的脚本哪里报错。
-
-### 文本长什么样
-
-```sma
-/* 主任务：把置物台 A 上的东西搬到置物台 B（主任务本来就无限循环） */
-task 主任务
-  take 2 0 0          /*A：臂的东边 2 格；取出默认 1 个*/
-  deposit 4 0 0       /*B：臂的东边 4 格；放入默认最多 64 个*/
-
-/* 子任务：等 2 秒，再把溢出库存一次全倒给箱子 */
-task 清理
-  wait 2s
-  unload 0 -1 2 mode=all
-```
-
-要点：一条操作一行；`/*…*/` 就是备注；坐标是**相对那条臂**的三个整数（不需要坐标的操作一个数都不写）；
-**默认值不写**（取出 1 个 / 放入 64 个 / 收存 64 个、`mode=as_much`、`repeat=1` 之类都会省略）。
-「过滤」的过滤位置、信号频率这类参数都是同一行里的 `键=值`。
+**原点与相对坐标。** 条目坐标永远是相对的：*目标 = 臂的位置 + 偏移*。原点只在录制时把世界坐标换算
+成相对坐标、并画那个蓝框 —— 它不属于程序，运行时不读它。
 
 ---
 
-## 思索教程（Ponder）
+## The 14 operations · 14 种操作
 
-拿「可编程动力臂」物品按思索键，有三段场景，**纯动画**（不会真的动世界）：
+| Operation | Coords | Operands | Does |
+|---|---|---|---|
+| `take` | yes | `count=`, `countmode=` | take items from the target into the arm |
+| `deposit` | yes | `count=`, `countmode=` | put the held items into the target |
+| `stash` | no | `count=`, `countmode=` | move the held stack into the arm's own overflow storage |
+| `unload` | yes | `mode=as_much` / `mode=all` | unload the overflow storage into the target |
+| `deploy` | yes | — | apply the held applicator to items on a depot / belt |
+| `attack` | yes | `face=` | swing once at that cell (hits an entity) |
+| `mine` | yes | `face=` | break the block there (never entities) |
+| `use` | yes | `face=`, `sneak=true` | right-click once; `sneak=true` = sneak-use |
+| `filter` | container mode only | `source=held\|container`, `item=` | compare one item against a filter, then branch |
+| `wait` | no | a time | wait in place |
+| `signal` | no | `recv on\|off`, `send_on`, `send_off`, `freq=`, `range=`, `place=` | redstone-link frequency: receive / send / cut |
+| `call` | no | task name, `repeat=`, `shift=` | run another task, then come back |
+| `break` | no | — | end the current task (return to the caller, or stop the arm) |
+| `throw` | no | one quoted message | fail immediately |
 
-1. **基本用法** —— 动力怎么进来、怎么设原点、怎么录一条。
-2. **生产精密构件示例** —— 金板 → 小齿轮 → 大齿轮 → 铁粒，循环 5 次；原料耗尽那次**没有动画**（原地重试）。
-3. **执行顺序与跳转** —— A / B / C 三条流程、过滤分流、失败后的去向。
+- `count=` is 1–64; `countmode=exact` requires exactly N, `atmost` (default) takes/gives as much as it can.
+- `unload` `mode=all` is **atomic**: if the target cannot hold everything at once, nothing is unloaded
+  **and the arm does not even reach over**.
+- `signal` `range=` (0–256) constrains *receiving* only; `place=` is the hold time of `send_on`
+  (`0t` = forever). `send_off` takes neither.
+- **`take` / `deposit` / `unload` / `deploy`** require the target to be a **Create interaction
+  point**; **`attack` / `mine` / `use`** work on any block.
+
+| 操作 | 坐标 | 参数 | 做什么 |
+|---|---|---|---|
+| `take` | 要 | `count=`、`countmode=` | 从目标取出物品进臂内 |
+| `deposit` | 要 | `count=`、`countmode=` | 把手上的物品放进目标 |
+| `stash` | 不要 | `count=`、`countmode=` | 把手上的那一摞收进臂自己的溢出库存 |
+| `unload` | 要 | `mode=as_much` / `mode=all` | 把溢出库存卸给目标 |
+| `deploy` | 要 | —— | 用臂手上的应用物加工置物台 / 传送带上的物品 |
+| `attack` | 要 | `face=` | 对那一格挥一击（打实体） |
+| `mine` | 要 | `face=` | 挖那一格的方块（永远不碰实体） |
+| `use` | 要 | `face=`、`sneak=true` | 右键一次；`sneak=true` = 潜行右键 |
+| `filter` | 仅容器模式 | `source=held\|container`、`item=` | 拿一份物品比过滤器，按结果分流 |
+| `wait` | 不要 | 时间 | 原地等待 |
+| `signal` | 不要 | `recv on\|off`、`send_on`、`send_off`、`freq=`、`range=`、`place=` | 红石链接频率：接收 / 发送 / 中断 |
+| `call` | 不要 | 任务名、`repeat=`、`shift=` | 跑一趟别的任务再回来 |
+| `break` | 不要 | —— | 立刻结束当前任务（返回调用方，或收工停机） |
+| `throw` | 不要 | 一句带引号的文案 | 立刻失败结束 |
+
+- `count=` 取 1–64；`countmode=exact` 要求**恰好** N 个，`atmost`（默认）能取/放多少算多少。
+- `unload` 的 `mode=all` 是**原子**的：目标一次盛不下全部，就一件都不卸，**臂也不伸过去**。
+- `signal` 的 `range=`（0–256）只约束**接收**；`place=` 只有 `send_on` 有（`0t` = 一直保持），
+  `send_off` 既没有持续时间也没有距离。
+- **`take` / `deposit` / `unload` / `deploy`** 要求目标是 **Create 交互点**；
+  **`attack` / `mine` / `use`** 对任意方块都能试。
 
 ---
 
-## 配方
+## Program flow · 走向与分支
 
-| 产物 | 类型 | 材料 |
-|---|---|---|
-| 操作表 ×4 | 无序 | 纸 + 黄铜板 |
-| 操作记录表 | 无序 | 操作表 + 电子管 |
-| 操作导入桌 | 有序 `AAA` / ` B ` / ` B ` | A 黄铜板 ×3、B 平滑石 ×2 |
-| 可编程动力臂 | 有序 `AAB` / `ACD` / `EF_` | A 黄铜板 ×3、B 安山合金、C 电子管、D 发信线圈、E 精密构件、F 列车机壳 |
+- Every entry has two exits — **on success** and **on failure**: *skip* (continue) or *jump to N*
+  (entry number inside that task, 1-based; `entries + 1` = this round is over).
+- **`timeout=`** is the retry window: the entry retries **in place** until it elapses, then the
+  failure exit applies. **No `timeout=` means retry forever** — that is the default.
+- **`call`** runs another task and comes back (`repeat=0` = forever, `shift=` offsets everything that
+  sub-task does). Jumping to a *task name* instead **switches** to it — use `call` for a round trip.
+- **`break`** ends the current task; **`throw`** ends it as a failure. The main task itself loops
+  forever, so "keep doing this" needs no loop.
+- Signals are **persistent levels**: they stay until something cuts them (`send_off`, a card swap,
+  or a stop).
 
-三件物品都带**机械动力风格的描述**：悬停按住 `Shift` 展开（金色字即要点）。
+- 每条操作都有两个出口 —— **成功后**、**失败后**：*跳过*（继续下一条）或 *跳转 N*
+  （本任务内的条目序号，从 1 数；`条数 + 1` = 这一轮到此为止）。
+- **`timeout=`** 是重试窗口：这段时间内**原地重试**，超时才走失败后。**不写就是一直重试** ——
+  这是默认值。
+- **`call`** 跑一趟别的任务再回来（`repeat=0` = 无限，`shift=` 给整个子任务加坐标偏移）。
+  写**任务名**的跳转则是**换到那个任务**去 —— 要"有去有回"请用 `call`。
+- **`break`** 结束当前任务，**`throw`** 以失败结束。主任务本身无限循环，所以"一直干这个"不用写循环。
+- 信号是**持久电平**：一直保持，直到有东西清掉它（`send_off`、换卡、停机）。
 
 ---
 
-## 环境与安装
+## The arm itself · 动力臂本身
 
-| 项目 | 版本 |
+- Right-click with an **operation table** = load that program (the card is not consumed).
+- **Bare hand right-click** = take back the item in the arm's hand.
+- **Bare hand + sneak right-click** = take one stack out of the overflow storage (LIFO).
+- Inventory: **1 held slot + 10 overflow slots**. Full storage never blocks an action; items that
+  cannot be caught simply drop on the ground.
+- Funnels and pipes can only insert into the **held slot**; overflow slots are extract-only.
+- **Create's engineer's goggles** on an arm show its task, step, state, failure reason, held item,
+  overflow contents and speed.
+
+- **手持操作表右键** = 装载那份程序（卡不会被消耗）。
+- **空手右键** = 取走臂手上的那一件。
+- **空手潜行右键** = 从溢出库存取走一组（后进的先出）。
+- 库存：**1 格手持 + 10 格溢出**。满仓不阻塞动作，捡不下的掉落物正常掉在地上。
+- 漏斗 / 管道只能往**手持格**输入；溢出格只出不进。
+- 戴 **Create 工程师护目镜**看臂：任务、第几步、状态、失败原因、手持物、溢出内容与转速。
+
+---
+
+## Import & export · 导入导出
+
+Programs are text, and text can live as files: back them up, share them, hand-edit them, keep them in
+version control. Files are **client-side**: `sequenced_arm/scripts/<name>.sma` in the game directory
+(same treatment as Create's `schematics/` — the server never touches them). Max 60 KB per file.
+
+- **Export:** the **Operation Record Table** — sneak-right-click an arm, type a file name, done.
+  Or `/sma code export [name]` for the operation table in your hand.
+- **Import:** the **Program Import Table** — a blank operation table in the input slot, pick a script,
+  confirm; the table is only consumed if compiling succeeds. Or `/sma code import <name>`.
+- `/sma code check` compiles the table in your hand and lists every error **with its line number**.
+- A full bilingual writer's manual ships with the mod: `sequenced_arm/docs/sma_zh_cn.md` and
+  `sma_en_us.md` are written on first launch if missing (**files you edited yourself are never
+  overwritten** — delete one to get the factory version back).
+
+程序是文本，文本可以落成文件：备份、分享、手改、进版本管理都行。文件在**客户端**的游戏目录
+`sequenced_arm/scripts/<名字>.sma`（和 Create 的 `schematics/` 一个待遇 —— 服务端不碰）。单份上限 60 KB。
+
+- **导出**：**操作记录表** —— 潜行右键一条臂，输入文件名即可。或 `/sma code export [名字]`
+  导出主手那张操作表。
+- **导入**：**操作导入桌** —— 输入槽放一张空白操作表，选脚本、确认；编译通过才消耗那张表。
+  或 `/sma code import <名字>`。
+- `/sma code check` 编译主手那张表，把每一处错误**带行号**列出来。
+- 模组自带一份**中英双语编写手册**：首次启动时放到 `sequenced_arm/docs/sma_zh_cn.md` 与
+  `sma_en_us.md`（**你改过的文件不会被覆盖**；想要出厂版本就删掉它，下次启动重新生成）。
+
+---
+
+## Requirements · 环境要求
+
+| | |
 |---|---|
 | Minecraft | **1.21.1** |
-| NeoForge | **21.1.251**（声明 `[21,)`） |
-| Create（机械动力） | **6.0.10**（声明 `[6.0.10,)`，**必需**） |
+| NeoForge | **21.1.251** |
+| Create | **6.0.10** or newer (**required**) |
 | Java | **21** |
 
-把 jar 丢进 `mods/` 即可。**JEI 可选**：装了就能从 JEI 把物品拖进编辑器的幽灵槽。
+---
+
+## Good to know · 注意
+
+- **Set the origin before recording** — without one, recording refuses (there is no base for the
+  relative coordinates).
+- The default failure exit is **"retry forever"**. If you want "no items → skip", set the failure
+  exit explicitly.
+- The arm's reach is Create's `mechanicalArmRange` (default 5 blocks); targets beyond it report an
+  error instead of acting.
+- Unloading never dumps items on the ground; `mode=all` is atomic, `mode=as_much` may unload partially.
+- Programs saved before 0.1.0 were compiled NBT and **will not load** in current versions —
+  re-record them or import the `.sma`.
+
+- **录制前先设原点** —— 没有原点时录制会被拒绝（相对坐标没有基准）。
+- 「失败后」的默认去向是**一直重试**。如果想让"没货就跳过"，必须**显式**设失败后。
+- 臂够得着的范围 = Create 的 `mechanicalArmRange`（默认 5 格），超出会直接报错而不是动手。
+- 卸货**不会**把东西卸在地上；`mode=all` 是原子的，`mode=as_much` 才可能只卸进去一部分。
+- 0.1.0 之前存的是编译后的 NBT，**旧存档里的程序读不出来** —— 重录一遍，或把 `.sma` 导回去。
 
 ---
 
-## 小技巧
+## License · 许可
 
-- **先设原点再录**：没设原点时录入会被拦下（坐标没有基准）。
-- 「失败后」**默认是无限原地重试**。想让"没货就跳过"必须**显式**把它改成 `跳过` ——
-  否则臂会一直等着那件东西。
-- 想"等货到再动"，把一条 `失败后：跳过/跳转` 的 `取出` 放在最前面当**判空**用；
-  想"等信号再动"，用 `收发信号 · 接收`。
-- 主任务本来就无限循环，**不要**再为它写循环；需要"跑 N 遍"的是「调用」的那个次数。
-- 同一张表给两条位于不同位置的臂用，**不需要**改任何坐标 —— 这正是相对坐标的意义。
+MIT. Built on top of **[Create](https://github.com/Creators-of-Create/Create)** (MIT, © simibubi and
+contributors): the arm's two-segment IK angles follow Create's `ArmAngleTarget`, and the UI pieces
+(ghost slots, action bar, redstone-link frequencies) reuse the mod itself rather than re-implementing
+a second set of rules.
 
----
-
-## 已知取舍
-
-- 程序里存的是**文本**：0.1.0 之前的旧版本存在卡上的是编译结果，**旧存档里的程序不会被读出来** ——
-  重录一遍、或把 `.sma` 导回去即可。
-- 卸货**不会**把东西卸在地上，只卸给能接收的元件（输入模式漏斗、置物台、容器等）。
-- 「全部」卸货是**原子**的：目标一次盛不下就一件都不卸；只有「尽可能多」才会部分卸入。
-- 臂的活动范围跟原版一致（Create 配置 `mechanicalArmRange`，默认 5 格），超出的目标会直接报错。
-- 脚本上限 60 KB（一整份程序），单条备注 ≤128 字。
-
----
-
-## 许可与致谢
-
-- 本模组以 **MIT** 许可发布。
-- 依赖并面向 **[Create（机械动力）](https://github.com/Creators-of-Create/Create)**
-  （MIT，版权归 simibubi 及其贡献者）。
-- 手臂两节 IK 的角度解算数值与 Create 的 `ArmAngleTarget` 一致；物品描述、幽灵槽、思索（Ponder）、
-  红石链接频率等界面与机制都直接复用本体，避免"两套规则"。
-
----
-
-## English
-
-An addon for **Create** that adds a **sequenced mechanical arm**: write a program on an
-*operation table*, insert it into the arm, and it performs the steps in order —
-take, deposit, stash, unload, deploy, attack, mine, use (optionally sneaking), filter, wait,
-send/receive a redstone-link signal, call a subtask, return, throw.
-
-- **All coordinates are relative** to the arm that runs the program, so one table works on any arm
-  anywhere. The *origin* on the card only converts world positions while recording.
-- The program lives on the card as **text** (`.sma`): readable, diffable, hand-editable, shareable.
-  Export with the **Operation Record Table** or `/sma code export`; import with the
-  **Program Import Table** or `/sma code import`.
-- Programs are built either by **recording** (sneak-right-click to switch mode, right-click blocks)
-  or in the in-game **editor** (entry coordinates, counts, success/failure branches, notes,
-  copy/paste of properties, undo).
-- Three **Ponder** scenes ship with the item, and **JEI** ingredients can be dragged straight into
-  the editor's ghost slots.
-
-Requires **Minecraft 1.21.1**, **NeoForge 21.1.251**, **Create 6.0.10+**.
+MIT 许可。建立在 **[Create（机械动力）](https://github.com/Creators-of-Create/Create)**（MIT，© simibubi
+及其贡献者）之上：两节臂的 IK 角度解算与 Create 的 `ArmAngleTarget` 一致，幽灵槽、行为条、
+红石链接频率这些机制都直接复用本体，而不是再写一套规则。
