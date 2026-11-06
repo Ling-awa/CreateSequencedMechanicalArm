@@ -56,9 +56,12 @@ neoForge {
             server()
             programArgument '--nogui'
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-            // 自检完自动退出：`gradlew runServer -PsmaSelfTest=exit`
-            // 为什么要它：服务器不会自己停，`runServer` 就只能挂到超时被杀 —— 每次迭代白等约两分钟，
+            // 自检开关：`gradlew runServer -PsmaSelfTest=true`（任何非假值都行，传 exit 也一样）
+            // 为什么要它：这套自检会**往世界里摆测试方块**（见 SequencedArmSelfTest.RUN_PROPERTY 的说明），
+            // 所以默认**一条都不跑** —— 单人存档、朋友服务器、整合包都不会被污染。
+            // 又为什么顺带关服：服务器不会自己停，`runServer` 就只能挂到超时被杀 —— 每次迭代白等约两分钟，
             // 而且"被超时杀掉"（exit 1）与"编译失败"看起来一样。打开后约 15 秒拿到全部自检日志。
+            systemProperty 'create_sequenced_mechanical_arm.selftest', (project.findProperty('smaSelfTest') ?: 'false').toString()
             systemProperty 'create_sequenced_mechanical_arm.selftest.exit', (project.findProperty('smaSelfTest') ?: 'false').toString()
         }
 

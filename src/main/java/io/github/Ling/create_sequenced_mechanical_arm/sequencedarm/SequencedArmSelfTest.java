@@ -162,9 +162,54 @@ public class SequencedArmSelfTest {
 	 */
 	private static final double OLD_PACE_RATE = 0.5;
 
+	/**
+	 * 自检的**总开关**（系统属性）。不设 = 一条都不跑。
+	 *
+	 * <p>★ 为什么必须有它（用户 2026-10-26 实测报上来的 bug）：这套自检会在世界里**真的摆方块**
+	 * （{@code 30, 200, 30} 的手摇曲柄 + 垫脚石、出生点附近的臂 / 置物台 / 箱子），
+	 * 并且真的触发掉落逻辑（臂被替换时 {@code destroy()} 会把库存掉出来）。而
+	 * {@code ServerStartedEvent} <b>每次开服都会触发</b> —— 单人存档、朋友的服务器、整合包，全都包括。
+	 * 于是在与开发无关的世界里：{@code 30,200,31} 多出一块浮空石头、
+	 * {@code 出生点+94,200,出生点+94} 地上躺着两个铁锭（「个数模式」夹具最后留在手里的数量）。
+	 *
+	 * <p>用法（build.gradle 的 server run 配置把 {@code -PsmaSelfTest=…} 透传成下面两个属性）：
+	 * <ul>
+	 *   <li>不传 ⇒ 全部跳过（**默认**，玩家的世界完全不受影响）；</li>
+	 *   <li>{@code -PsmaSelfTest=true}（或 {@code exit}，任何非假值）⇒ 跑全套，跑完自动关服。</li>
+	 * </ul>
+	 */
+	private static final String RUN_PROPERTY = "create_sequenced_mechanical_arm.selftest";
+	/** 跑完之后是否请求关服（与 {@link #RUN_PROPERTY} 同一个来源；`true` / `exit` 都算开）。 */
+	private static final String EXIT_PROPERTY = "create_sequenced_mechanical_arm.selftest.exit";
+
+	/** 形如 {@code false} / {@code off} / {@code 0} / {@code no} / 空 / 未设置 ⇒ 假；其余 ⇒ 真。 */
+	private static boolean truthy(@Nullable String value) {
+		if (value == null)
+			return false;
+		String v = value.trim()
+			.toLowerCase(java.util.Locale.ROOT);
+		return !v.isEmpty() && !"false".equals(v) && !"off".equals(v) && !"0".equals(v) && !"no".equals(v);
+	}
+
+	/**
+	 * 这一次开服要不要跑自检。
+	 *
+	 * <p>判据只有这一处：两个属性任一为真即跑 —— 老命令 {@code -PsmaSelfTest=true}（只设了 exit 那个）
+	 * 因此照旧有效，不需要任何调用方改。
+	 */
+	private static boolean selfTestEnabled() {
+		return truthy(System.getProperty(RUN_PROPERTY)) || truthy(System.getProperty(EXIT_PROPERTY));
+	}
+
 	@SubscribeEvent
 	public static void onServerStarted(ServerStartedEvent event) {
 		MinecraftServer server = event.getServer();
+		// ★ 第一件事就是看开关：自检会往世界里摆方块 / 掉物品（见 RUN_PROPERTY 的说明），
+		//   绝不能在玩家正常游戏时跑。
+		if (!selfTestEnabled()) {
+			LOGGER.info("[selftest] 跳过（未设置 -PsmaSelfTest=true）：这套自检会在世界里摆测试方块，默认不跑");
+			return;
+		}
 		boolean registered = server.getCommands()
 			.getDispatcher()
 			.getRoot()
@@ -331,9 +376,11 @@ public class SequencedArmSelfTest {
 		// 自检跑完**自己退出**（只在开关打开时）—— 这是给"跑一次自检验证改动"用的时间账优化：
 		// 服务器不退出的话，`runServer` 只能挂到超时被杀，每次迭代白等两分钟；而且"被超时杀掉"是 exit 1，
 		// 与"编译真的失败"长得一模一样（本项目为这个混淆过）。开关由 build.gradle 的 server run 从
-		// `-PsmaSelfTest=exit` 透传（见 build.gradle 里那条 systemProperty），常规手动 `runServer` 不受影响。
-		if (Boolean.getBoolean("create_sequenced_mechanical_arm.selftest.exit")) {
-			LOGGER.info("[selftest] selftest.exit=true ⇒ 自检结束，请求服务器退出（日志到此为止就是全部结果）");
+		// `-PsmaSelfTest=…` 透传（见 build.gradle 里那两条 systemProperty），常规手动 `runServer` 不受影响。
+		// ⚠️ 判据用 {@link #truthy} 而不是 `Boolean.getBoolean`：`-PsmaSelfTest=exit` 过去写在这里的注释里
+		//    却**从来不会退出**（"exit" 不是 "true"）—— 两种写法现在都算开。
+		if (truthy(System.getProperty(EXIT_PROPERTY))) {
+			LOGGER.info("[selftest] {} ⇒ 自检结束，请求服务器退出（日志到此为止就是全部结果）", EXIT_PROPERTY);
 			// 另起一个守护线程调 halt(false)：它不 join 服务器线程，但**万一它阻塞**也不会把启动流程卡死。
 			Thread exit = new Thread(() -> server.halt(false), "sequencedarm-selftest-exit");
 			exit.setDaemon(true);
@@ -593,7 +640,7 @@ public class SequencedArmSelfTest {
 				}
 			}
 		} finally {
-			level.setBlockAndUpdate(armPos, oldState);
+			restoreArm(level, armPos, oldState);
 		}
 		LOGGER.info("[selftest] 臂本体存储: 盘上是文本={} 载入即编译={} 旧字段被丢弃={} 旧格式卡当空={}", armIsText,
 			armCompileOnLoad, armLegacyDropped, legacyCardEmpty);
@@ -970,7 +1017,7 @@ public class SequencedArmSelfTest {
 			return new TakeProbe("异常 " + t, null, false);
 		} finally {
 			level.setBlockAndUpdate(targetPos, oldTarget);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 	}
 
@@ -1113,7 +1160,7 @@ public class SequencedArmSelfTest {
 			LOGGER.error("[selftest] 重试节流自检抛异常：{}", t.toString());
 		} finally {
 			level.setBlockAndUpdate(depotPos, oldDepot);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 	}
 
@@ -1261,7 +1308,7 @@ public class SequencedArmSelfTest {
 			LOGGER.error("[selftest] 组装前置检查自检抛异常：{}", t.toString());
 		} finally {
 			level.setBlockAndUpdate(targetPos, oldTarget);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 	}
 
@@ -1391,7 +1438,7 @@ public class SequencedArmSelfTest {
 			detail = "异常 " + t;
 		} finally {
 			level.setBlockAndUpdate(depotPos, oldDepot);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 		LOGGER.info("[selftest] 置物台组装: 产物留在置物台={} 臂里没有产物={} 原料剩下 N-1={} （{}）", productOnDepot, armClean,
 			leftoverKept, detail);
@@ -1589,7 +1636,7 @@ public class SequencedArmSelfTest {
 		} finally {
 			level.setBlockAndUpdate(depotA, oldA);
 			level.setBlockAndUpdate(depotB, oldB);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 	}
 
@@ -1805,7 +1852,7 @@ public class SequencedArmSelfTest {
 		} finally {
 			for (int i = 0; i < targets.length; i++)
 				level.setBlockAndUpdate(targets[i], oldTargets[i]);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 个数模式: 取出·小于等于={} 取出·等于·够数={} 取出·等于·不够={} 放入·小于等于={} "
@@ -1882,6 +1929,23 @@ public class SequencedArmSelfTest {
 		arm.setHeldItem(ItemStack.EMPTY);
 		arm.getOverflow()
 			.clear();
+	}
+
+	/**
+	 * 夹具收尾：<b>先把这条臂的库存清掉，再把方块恢复原状</b>。
+	 *
+	 * <p>为什么必须清：臂被替换掉时 {@code SequencedArmBlockEntity.destroy()} 会把<b>手持物与溢出
+	 * 掉在世界上</b>（那是正常玩法行为 —— 拆掉一条臂，里面的东西当然该掉出来）。夹具把臂换回空气
+	 * 走的是同一条路，于是"没清就恢复"＝在开发/玩家世界里丢垃圾：用户实测就捡到过
+	 * <b>2 个铁锭</b>（正是「个数模式」夹具最后留在手里的数量，在 {@code 出生点+94, 200, 出生点+94}）。
+	 *
+	 * <p>所有"把 armPos 恢复成 oldArm/oldState"的收尾都必须走这个方法 ——
+	 * 别再直接 {@code level.setBlockAndUpdate(armPos, oldArm)}（那一条就是漏掉清空的入口）。
+	 */
+	private static void restoreArm(ServerLevel level, BlockPos armPos, BlockState oldState) {
+		if (level.getBlockEntity(armPos) instanceof SequencedArmBlockEntity arm)
+			clearArm(arm);
+		level.setBlockAndUpdate(armPos, oldState);
 	}
 
 	/**
@@ -2187,7 +2251,7 @@ public class SequencedArmSelfTest {
 		} finally {
 			level.setBlockAndUpdate(depotA, oldA);
 			level.setBlockAndUpdate(depotB, oldB);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 	}
 
@@ -2919,7 +2983,7 @@ public class SequencedArmSelfTest {
 		} finally {
 			ProgramRuntime.pinRateForTests(OLD_PACE_RATE); // 异常路径也不能把速率留给后面的夹具
 			level.setBlockAndUpdate(depotPos, oldDepot);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 推进速率: 跑起来={} 速率2⇒两条同一tick跑完={} 速率0.5⇒与旧版一致(一条2tick)={} "
@@ -3154,7 +3218,7 @@ public class SequencedArmSelfTest {
 		} finally {
 			SequencedArmBlockEntity.pinLogLinesForTests(null); // 异常路径也不能把容量留给后面的夹具
 			level.setBlockAndUpdate(depotPos, oldDepot);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 运行日志: 记录失败原因={} tick前缀={} 不刷屏={} 上限8行={} 丢最旧={} 关闭即静默={} ｜ "
@@ -3276,7 +3340,7 @@ public class SequencedArmSelfTest {
 			LOGGER.error("[selftest] 主任务恒循环 自检异常：{}", t.toString());
 		} finally {
 			SequencedArmBlockEntity.pinLogLinesForTests(null); // 异常路径也不能把容量留给后面的夹具
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 主任务恒循环: 跑起来={} 见到第 2 条={} 回到第 1 条的轮数={} 日志里「跑完一轮」={} 期间停机={}",
@@ -3570,7 +3634,7 @@ public class SequencedArmSelfTest {
 			detail = "异常 " + t;
 		} finally {
 			level.setBlockAndUpdate(airPos, oldAir);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 使用→空气格放方块: 放上了={} （{}）", placed, detail);
@@ -3836,7 +3900,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			error = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 		if (error != null)
 			LOGGER.error("[selftest] 收发信号 行为自检异常：{}", error);
@@ -4232,7 +4296,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			LOGGER.error("[selftest] 中断立即清除 行为自检异常：{}", t.toString());
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 		LOGGER.info("[selftest] 中断没有持续时间 运行时: 臂放好={} 保持成立（相位对照）={} 中断条目被执行={} 中断当场清除={}", armPlaced,
 			stillHeldAfterHold, cutEntryRan, pulseCancelled);
@@ -4462,7 +4526,7 @@ public class SequencedArmSelfTest {
 		} finally {
 			level.setBlockAndUpdate(powerPos, oldPower);
 			level.setBlockAndUpdate(senderPos, oldSender);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		// ★ 字段口径：`亮=` 印的是**真实亮灭**（isSignalActive()），`不亮成立=` 印的才是断言。
@@ -5550,7 +5614,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			detail = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 臂的库存: 能力已注册={} 手持格禁抽={} 溢出残堆可并入={} 满仓判据正确={} 溢出可抽={} （{}）",
@@ -5652,7 +5716,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			detail = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 漏斗输入只进手持格: 溢出拒收={} 手持收下={} 手持并堆={} 预检分流={} 内部路径照常={} "
@@ -5774,7 +5838,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			detail = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 收存: 小于等于按上限搬={} 等于·不够就失败={} 等于·够数搬够={} 溢出满就失败={} "
@@ -5895,7 +5959,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			detail = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 假玩家背包排空: 手持满→掉落进溢出={} 工具没被误收={} 空手→掉落进手持={} 第二条进溢出={} （{}）",
@@ -5988,7 +6052,7 @@ public class SequencedArmSelfTest {
 			detail = "异常 " + t;
 		} finally {
 			level.setBlockAndUpdate(crankPos, oldCrank);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 			level.setBlockAndUpdate(behind, oldBehind);
 		}
 
@@ -6030,9 +6094,15 @@ public class SequencedArmSelfTest {
 
 		// ② 曲柄容量：无标记 = 原版 8；标记 + 正在转 = 16（这一条同时证明 mixin 注入成功）
 		BlockPos crankPos = new BlockPos(30, 200, 30);
-		// canSurvive 要求背后有实体方块：垫一块石头，免得它被 neighborChanged 顺手拆掉
-		level.setBlockAndUpdate(crankPos.relative(crankState.getValue(HandCrankBlock.FACING)
-			.getOpposite()), Blocks.STONE.defaultBlockState());
+		// canSurvive 要求背后有实体方块：垫一块石头，免得它被 neighborChanged 顺手拆掉。
+		// ⚠️ 垫的那块石头**必须记下来**，收尾时要和曲柄一起还回去 —— 第一版只 removeBlock(crankPos)，
+		//    于是那块石头永远留在了世界里（用户 2026-10-26 实测：{@code 30,200,31} 多出一块浮空的石头，
+		//    曲柄本身早被删掉了，看起来就像"模组凭空生成了一块石头"）。
+		BlockPos crankSupport = crankPos.relative(crankState.getValue(HandCrankBlock.FACING)
+			.getOpposite());
+		BlockState oldCrankSpot = level.getBlockState(crankPos);
+		BlockState oldSupport = level.getBlockState(crankSupport);
+		level.setBlockAndUpdate(crankSupport, Blocks.STONE.defaultBlockState());
 		level.setBlockAndUpdate(crankPos, crankState);
 		float vanilla = -1;
 		float boosted = -1;
@@ -6104,7 +6174,9 @@ public class SequencedArmSelfTest {
 		}
 
 		// 复原：别把测试方块留在世界里（后面的检查要一个干净的世界）
-		level.removeBlock(crankPos, false);
+		// ★ **曲柄和垫脚石都要还回原状**（见上面 crankSupport 那段的说明：漏掉石头就是用户报的 bug）
+		level.setBlockAndUpdate(crankPos, oldCrankSpot);
+		level.setBlockAndUpdate(crankSupport, oldSupport);
 
 		// ③ 数值自洽：16 × 32 rpm = 512；臂 2 × 256 rpm = 512 ⇒ 100% 满载，等号不算过载
 		float capacity = ArmCrankBoost.ARM_CAPACITY_BASE * 32f;
@@ -6365,7 +6437,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			detail = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 调用点轮次: 入栈时剩余=3={} 跑完一轮递减到2={} 用尽后返回调用方={} 次数=1 时一轮即返回={} "
@@ -6518,7 +6590,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			detail = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 调用偏移: 生效偏移=调用点Δ={} 子任务条目目标挪了Δ={} 子任务offset没被改={} "
@@ -6646,7 +6718,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			detail = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 调用成功后跳转: call ok=goto 3⇒落第 3 条={} 不写 ok⇒落调用条目下一条={} "
@@ -7126,7 +7198,7 @@ public class SequencedArmSelfTest {
 				sheep.discard();
 			level.setBlockAndUpdate(targetPos, oldTarget);
 			level.setBlockAndUpdate(floorPos, oldFloor);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 攻击/挖掘拆分: 前提·羊在那一格里={} 挖掘挖掉了方块={} 挖掘没碰那一格里的羊={} 攻击打到了羊={} 格里没实体时攻击算完成={} 击退来源在录下来的那一面={} （{}）",
@@ -7639,7 +7711,7 @@ public class SequencedArmSelfTest {
 		} finally {
 			level.setBlockAndUpdate(chestPos, oldChest);
 			level.setBlockAndUpdate(funnelPos, oldFunnel);
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 		}
 
 		LOGGER.info("[selftest] 交换与栈式出库: 交换={} 空手取回={} 臂手空时不动作={} ｜ 泥土先合并={} 出库顺序倒着={} "
@@ -8030,7 +8102,7 @@ public class SequencedArmSelfTest {
 		} catch (Throwable t) {
 			detail = "异常 " + t;
 		} finally {
-			level.setBlockAndUpdate(armPos, oldArm);
+			restoreArm(level, armPos, oldArm);
 			level.setBlockAndUpdate(depotPos, oldDepot);
 			level.setBlockAndUpdate(vaultPos, oldVault);
 		}
@@ -8883,7 +8955,7 @@ public class SequencedArmSelfTest {
 		} catch (IOException failed) {
 			problems.add("读回导出的文件失败：" + failed);
 		} finally {
-			level.setBlockAndUpdate(armPos, oldState);
+			restoreArm(level, armPos, oldState);
 		}
 
 		// ③ 空程序被拒：两半各拒一次，而且**一个文件都不许留下**
