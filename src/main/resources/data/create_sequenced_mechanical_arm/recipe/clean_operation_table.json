@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "group": "create_sequenced_mechanical_arm",
+  "ingredients":[
+    {
+      "item": "create_sequenced_mechanical_arm:operation_table"
+    }
+  ],
+  "result": {
+    "id": "create_sequenced_mechanical_arm:operation_table",
+    "count": 1
+  }
+}
